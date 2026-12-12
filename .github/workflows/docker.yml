@@ -1,11 +1,14 @@
 # Imagens web + proxy no GHCR (ghcr.io/clevim/skaphostv-web e -proxy), mesmas do
 # scripts/docker-release.sh: tags <versão> e latest, amd64 + arm64 (ZimaOS/RPi).
-# Dispara junto do Release (tag vX.Y.Z) ou manual informando a tag.
+# Chamado pelo Release (versão nova na master ou tag vX.Y.Z) ou manual informando a tag.
 name: Docker
 
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -26,7 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: refs/tags/${{ inputs.tag }}
       - id: v
         run: echo "version=$(node -p "require('./app.json').expo.version")" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
