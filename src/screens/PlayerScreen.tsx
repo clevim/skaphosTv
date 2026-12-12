@@ -606,6 +606,14 @@ export default function PlayerScreen() {
           onEnd={onEnd}
         />
 
+        {/* Camada de toque sobre o vídeo (celular). A view nativa do react-native-video
+            (SurfaceView/ExoPlayer) consome o toque no Android, então o onPress do
+            TouchableOpacity acima nunca disparava com a OSD escondida — no ao vivo
+            (sem a speedZone) tocar na tela não trazia a OSD de volta. */}
+        {!IS_TV && !IS_WEB && !inPip && (
+          <Pressable style={StyleSheet.absoluteFill} onPress={handleScreenTap} />
+        )}
+
         {/* Zona de "segurar para 2x" — canto direito (toque). Tap normal ainda
             mostra/esconde o OSD; segurar acelera para 2x e soltar volta ao normal.
             Fica abaixo do OSD (renderizado depois), então os botões do OSD têm prioridade. */}

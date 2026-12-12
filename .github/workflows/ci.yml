@@ -1,0 +1,36 @@
+# Checagem rápida a cada push/PR: tipos + os testes de lógica de scripts/check-*.
+# (check:web-storage fica de fora — precisa do app web no ar via docker compose.)
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['**']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: TypeScript
+        run: npx tsc --noEmit -p .
+
+      - name: Lógica (grid, tipo de canal, adicionados recentemente)
+        run: |
+          npm run -s check:grid-jump
+          npm run -s check:detect-type
+          npm run -s check:recently-added

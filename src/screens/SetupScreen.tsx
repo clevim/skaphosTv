@@ -182,6 +182,12 @@ export default function SetupScreen() {
   const [qcError, setQcError] = useState('');
   const qcSecretRef = useRef('');
   const qcPollRef = useRef<NodeJS.Timeout | null>(null);
+  // Uma consulta por vez: o intervalo é de 2 s mas cada GET pode levar até 8 s —
+  // sem esta trava, várias respostas "Authenticated" chegavam juntas e a fonte
+  // era adicionada mais de uma vez.
+  const qcBusyRef = useRef(false);
+  // Sair da tela com o código na tela deixava o polling rodando para sempre.
+  useEffect(() => () => { if (qcPollRef.current) clearInterval(qcPollRef.current); }, []);
 
 
   // Refs para encadeamento de foco entre campos no TV
@@ -509,6 +515,8 @@ export default function SetupScreen() {
       setQcStatus('waiting');
 
       qcPollRef.current = setInterval(async () => {
+        if (qcBusyRef.current) return;
+        qcBusyRef.current = true;
         try {
           const pollRes = await axios.get(`${host}/QuickConnect/Connect?Secret=${Secret}`, {
             timeout: 8_000, headers: qcHeaders,
@@ -562,6 +570,8 @@ export default function SetupScreen() {
           stopQCPoll();
           setQcError(authErr?.message ?? 'Erro ao autenticar');
           setQcStatus('error');
+        } finally {
+          qcBusyRef.current = false;
         }
       }, 2000);
     } catch (err: any) {

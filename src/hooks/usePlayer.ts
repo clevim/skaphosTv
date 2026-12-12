@@ -364,7 +364,9 @@ export function usePlayer(
     setIsBuffering(true);
     setError(null);
     setVideoKey(k => k + 1);
-  }, []);
+    // clearAllTimers apagou também o timer da OSD — re-arma se ela estiver aberta
+    if (osdTargetRef.current === 1) showOSDTemporarily();
+  }, [showOSDTemporarily]);
 
   // ── Vigia de buffering ──────────────────────────────────────────────────────
   // Feed ao vivo que para de mandar dados sem erro deixava o spinner girando para
@@ -421,8 +423,11 @@ export function usePlayer(
     pendingSeekRef.current = null;
     isFirstLoadRef.current = true;
     setVideoKey(k => k + 1);
-    // silent = zapping CH+/CH−: o HUD próprio mostra o canal, OSD fica fechado
-    if (!silent) showOSDTemporarily();
+    setSeekHint(null); // clearAllTimers matou o timer que apagaria o indicador
+    // silent = zapping CH+/CH−: o HUD próprio mostra o canal, OSD fica fechado.
+    // Mas se a OSD JÁ estava aberta, re-arma o timer — clearAllTimers acima o
+    // apagou e ela ficava presa na tela até o próximo toque/tecla.
+    if (!silent || osdTargetRef.current === 1) showOSDTemporarily();
   }, [setCurrentChannel, showOSDTemporarily, saveLocalProgress, recordPlay]);
 
   const recallChannel = useCallback(() => {
