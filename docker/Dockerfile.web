@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # ─── Stage 1: build do bundle web (react-native-web via Expo) ──────────────────
-FROM node:20-bookworm AS build
+# Bundle JS é igual em toda arquitetura: builda nativo (sem emular arm64 no QEMU).
+FROM --platform=$BUILDPLATFORM node:20-bookworm AS build
 WORKDIR /app
 
 # Deps primeiro (cache). patches/ é necessário pelo postinstall (patch-package).
