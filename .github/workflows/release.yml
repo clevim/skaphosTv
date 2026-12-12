@@ -2,13 +2,15 @@
 # que estoura a RAM da máquina). O app (src/utils/appUpdate.ts) lê o release MAIS
 # RECENTE e baixa o asset .apk dele.
 #
-# Fluxo para lançar (automático):
-#   1. npm run set-version X.Y.Z   (+ --native se mexeu em android/, patches/ ou dep nativa)
-#   2. commit + push na master     → este workflow cria a tag vX.Y.Z, builda o APK,
-#                                    publica o release e as imagens Docker (web + proxy)
-# Push na master SEM mudar a versão não lança nada (a tag já existe → pula).
-# Ainda funciona do jeito antigo: git tag vX.Y.Z && git push origin vX.Y.Z,
-# ou Actions → Release → Run workflow, informando uma tag que já existe.
+# Fluxo (automático): todo push na master lança uma versão nova.
+#   - O workflow define a versão sozinho (.github/scripts/ci-release-version.sh): usa a do
+#     app.json se ela ainda não tem tag; senão incrementa o patch (X.Y.Z+1).
+#   - Detecta mudança nativa (android/, patches/, dependências) → runtime novo.
+#   - Grava a versão nos arquivos, commita "vX.Y.Z" na master, cria a tag, builda
+#     e publica o APK e as imagens Docker (web + proxy).
+# Pushes que só mexem em docs (*.md) ou em .github/ não lançam.
+# Manual: Actions → Release → Run workflow (escolha patch/minor/major), ou informe
+# uma tag existente para republicar.
 #
 # Assinatura: o APK TEM que sair com a mesma chave das versões já instaladas,
 # senão o Android recusa atualizar por cima. A chave vem do secret
@@ -18,22 +20,31 @@ name: Release
 on:
   push:
     branches: [master]
-    paths: ['app.json']
-    tags: ['v*.*.*']
+    paths-ignore: ['**.md', '.github/**']
   workflow_dispatch:
     inputs:
+      bump:
+        description: 'Incremento da versão'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
       tag:
-        description: 'Tag existente a publicar (ex.: v1.11.0)'
-        required: true
+        description: '(Opcional) tag EXISTENTE a republicar — ignora o incremento'
+        required: false
 
 permissions:
   contents: write
   packages: write
 
+# Um release por vez: pushes em sequência rodam em fila, cada um sobre a master atual.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  # Decide a tag e, no push da master, cria a tag da versão nova do app.json.
-  # (Tag criada com o GITHUB_TOKEN não dispara outro workflow — por isso o APK e
-  # o Docker rodam aqui mesmo, como jobs seguintes.)
+  # Define a versão, grava nos arquivos, commita e cria a tag. (Tag e commit
+  # feitos com o GITHUB_TOKEN não disparam outros workflows — por isso APK e
+  # Docker rodam aqui mesmo, como jobs seguintes.)
   prepare:
     runs-on: ubuntu-latest
     outputs:
@@ -44,39 +55,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: master        # master ATUAL (inclui o bump de um release anterior na fila)
           fetch-depth: 0
+
       - id: t
+        env:
+          BUMP: ${{ github.event.inputs.bump || 'patch' }}
+          EXISTING_TAG: ${{ github.event.inputs.tag }}
+          # Bump sai com o autor do último commit (você), não com um bot
+          AUTHOR_NAME: ${{ github.event.head_commit.author.name || github.actor }}
+          AUTHOR_EMAIL: ${{ github.event.head_commit.author.email || format('{0}@users.noreply.github.com', github.actor) }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
-          else
-            TAG="v$(node -p "require('./app.json').expo.version")"
-            # Tag já existe = versão já lançada (ou lançada por push manual da tag)
-            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-              echo "Versão $TAG já tem tag — nada a lançar."
-              echo "skip=true" >> "$GITHUB_OUTPUT"; echo "tag=$TAG" >> "$GITHUB_OUTPUT"; exit 0
+          if [ -n "$EXISTING_TAG" ]; then
+            if gh release view "$EXISTING_TAG" >/dev/null 2>&1; then
+              echo "::error::release $EXISTING_TAG já existe"; exit 1
             fi
-            git tag "$TAG" "$GITHUB_SHA"
-            git push origin "refs/tags/$TAG"
+            echo "tag=$EXISTING_TAG" >> "$GITHUB_OUTPUT"; echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG já existe — nada a lançar."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          git config user.name  "$AUTHOR_NAME"
+          git config user.email "$AUTHOR_EMAIL"
+          bash .github/scripts/ci-release-version.sh
+          echo "skip=false" >> "$GITHUB_OUTPUT"
 
   apk:
     needs: prepare
     if: needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    concurrency:
-      group: release-${{ needs.prepare.outputs.tag }}
-      cancel-in-progress: false
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
