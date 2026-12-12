@@ -62,8 +62,8 @@ const listFooter = <View style={{ height: IS_TV ? 110 : 60 }} />;
 const CONTINUE_W = IS_TV ? 240 : 176;
 const LIVE_W     = IS_TV ? 200 : 148;
 const VOD_W      = IS_TV ? 160 : 116;
-/** Altura da TVTopBar (absoluta, por cima): a fileira focada para logo abaixo dela. */
-const TOPBAR_H = 64;
+/** Margem segura do topo (overscan): a fileira focada encaixa logo abaixo dela. */
+const SAFE_TOP = spacing.xl;
 
 // ── Continue Watching Card ────────────────────────────────────
 /** Minutos restantes formatados, ou null quando não há progresso útil. */
@@ -470,16 +470,16 @@ export default function HomeContent({
   );
 
   // ── Rolagem guiada pelo foco (TV) ──────────────────────────────────────────
-  // O scroll nativo do Android revela o item no MÍNIMO — o card focado ficava
-  // por baixo da TVTopBar (absoluta) e o título da fileira sumia. Aqui: hero
-  // focado → topo; card focado → a fileira encaixa logo abaixo da barra.
+  // O scroll nativo do Android revela o item no MÍNIMO — o título da fileira
+  // ficava colado/cortado na borda. Aqui: hero focado → topo; card focado →
+  // a fileira encaixa logo abaixo da margem segura.
   // Estável (sem deps): vai dentro das seções memoizadas.
   const listRef = useRef<FlatList<{ key: string; node: React.ReactNode }>>(null);
   const lastSection = useRef(-1);
   const focusSection = useCallback((index: number) => {
     if (lastSection.current === index) return;
     lastSection.current = index;
-    listRef.current?.scrollToIndex({ index, viewOffset: TOPBAR_H, animated: true });
+    listRef.current?.scrollToIndex({ index, viewOffset: SAFE_TOP, animated: true });
   }, []);
   const focusHero = useCallback(() => {
     if (!IS_TV || lastSection.current === -1) return;
@@ -993,7 +993,6 @@ export default function HomeContent({
 
 const styles = StyleSheet.create({
   content: {
-    // TV: push content below the absolutely-positioned top bar (24px padding + ~20px text + 24px padding ≈ 88px)
     paddingTop: IS_TV ? 0 : 6,
   },
 

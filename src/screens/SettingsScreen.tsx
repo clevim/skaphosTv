@@ -2,7 +2,7 @@
 // Mobile: vertical scroll layout
 // TV: two-panel (left sidebar with categories + right panel with settings)
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Switch, ActivityIndicator, TextInput, Platform, Modal } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TextInput, Platform } from 'react-native';
 import axios from 'axios';
 import { useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -25,7 +25,7 @@ import { IS_DEV_BUILD, dlog } from '../utils/debugLog';
 import { shareBackup, downloadBackupWeb, copyBackupToClipboard, pasteFromClipboard, pickBackupFileWeb, importBackup } from '../utils/backup';
 import { useThemeStore, THEME_PRESETS } from '../store/useThemeStore';
 import { useAccentColors, withAlpha } from '../hooks/useAccentColors';
-import { SkSectionHeader } from '../components/sk';
+import { SkSectionHeader, SkSwitch, SkModal, SkButton, SkOption, SkListItem, SkField } from '../components/sk';
 import { useUsageStats, topChannelFor, formatWatchTime, computeWrapped, WrappedSummary } from '../store/usageStats';
 import WrappedModal from '../components/WrappedModal';
 import { getAchievements, Achievement } from '../utils/achievements';
@@ -149,7 +149,6 @@ function SettingsRow({ icon, iconColor, label, sub, value, valueColor, toggle, o
   onPress?: () => void;
 }) {
   const scale = useStore(s => UI_FONT_SCALE[s.settings.uiFontScale]);
-  const { accent } = useAccentColors();
   const content = (
     <View style={styles.row}>
       <Ionicons name={icon as any} size={17} color={iconColor ?? colors.text3} style={styles.rowIcon} />
@@ -158,15 +157,7 @@ function SettingsRow({ icon, iconColor, label, sub, value, valueColor, toggle, o
         {sub && <Text style={[styles.rowSub, { fontSize: fontSize.xs * scale }]}>{sub}</Text>}
       </View>
       {toggle && onToggle ? (
-        <Switch
-          value={on}
-          onValueChange={onToggle}
-          // off: text3 (#8a8a95) dá ≥3:1 contra o card (WCAG 1.4.11); antes ≈1,3:1
-          trackColor={{ true: accent, false: colors.text3 }}
-          thumbColor={colors.white}
-          // RNW: sem isto o thumb ligado usa o verde default da lib no web
-          {...({ activeThumbColor: colors.white } as any)}
-        />
+        <SkSwitch on={!!on} />
       ) : value ? (
         onPress ? (
           // Interativo: valor num chip recuado (affordance de "dá pra mexer")
@@ -189,9 +180,12 @@ function SettingsRow({ icon, iconColor, label, sub, value, valueColor, toggle, o
   // que é a primeira categoria da sidebar. Era isso o "cliquei e a seleção pulou
   // pro topo da página". Linha ocupada deve manter o onPress e ignorar o toque
   // dentro do próprio handler.
-  if (onPress) {
+  // Switch: a LINHA inteira é o alvo (D-pad/toque), não a bolinha — antes o
+  // Switch nativo minúsculo era o único focável e a linha nem reagia ao OK.
+  const press = onPress ?? (toggle && onToggle ? () => onToggle(!on) : undefined);
+  if (press) {
     return (
-      <TVFocusable onPress={onPress} borderRadius={10} focusScale={1}>
+      <TVFocusable onPress={press} borderRadius={10} focusScale={1} accessibilityLabel={label}>
         {content}
       </TVFocusable>
     );
@@ -206,7 +200,6 @@ function SettingsRowSelect({ icon, label, sub, options, value, onChange }: {
   onChange: (v: string) => void;
 }) {
   const scale = useStore(s => UI_FONT_SCALE[s.settings.uiFontScale]);
-  const { accent } = useAccentColors();
   const [open, setOpen] = useState(false);
   const current = options.find(o => o.value === value) ?? options[0];
   // ponytail: até 3 opções o ciclo é previsível; acima disso, lista modal (S2).
@@ -232,41 +225,19 @@ function SettingsRowSelect({ icon, label, sub, options, value, onChange }: {
         </View>
       </TVFocusable>
       {useModal && (
-        <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-          <View style={backupStyles.overlay}>
-            <View style={backupStyles.box}>
-              <Text style={backupStyles.title}>{label}</Text>
-              {/* Lista longa (9 temas) estoura a altura da TV: rola dentro do modal */}
-              <ScrollView style={backupStyles.optionScroll} contentContainerStyle={backupStyles.optionScrollInner}>
-              {options.map(o => {
-                const selected = o.value === current.value;
-                return (
-                  <TVFocusable
-                    key={o.value}
-                    onPress={() => { onChange(o.value); setOpen(false); }}
-                    style={backupStyles.optionRow}
-                    hasTVPreferredFocus={selected}
-                    focusScale={1}
-                  >
-                    <Ionicons
-                      name={selected ? 'radio-button-on' : 'radio-button-off'}
-                      size={18}
-                      color={selected ? accent : colors.text3}
-                    />
-                    {o.color && <View style={[backupStyles.swatch, { backgroundColor: o.color }]} />}
-                    <Text style={[backupStyles.optionText, selected && backupStyles.optionTextOn]}>{o.label}</Text>
-                  </TVFocusable>
-                );
-              })}
-              </ScrollView>
-              {/* flex: undefined — o btnCancel é de linha (flex:1); numa coluna sem altura
-                  ele colapsava pra 0 e o Cancelar sumia do modal de tema. */}
-              <TVFocusable onPress={() => setOpen(false)} style={[backupStyles.btnCancel, { flex: undefined, marginTop: spacing.sm }]} focusScale={1}>
-                <Text style={backupStyles.btnCancelText}>Cancelar</Text>
-              </TVFocusable>
-            </View>
-          </View>
-        </Modal>
+        <SkModal visible={open} onClose={() => setOpen(false)} title={label} scroll
+          actions={<SkButton label="Cancelar" onPress={() => setOpen(false)} style={{ flex: 1 }} />}>
+          {options.map(o => (
+            <SkOption
+              key={o.value}
+              label={o.label}
+              swatch={o.color}
+              selected={o.value === current.value}
+              hasTVPreferredFocus={open && o.value === current.value}
+              onPress={() => { onChange(o.value); setOpen(false); }}
+            />
+          ))}
+        </SkModal>
       )}
     </>
   );
@@ -564,7 +535,6 @@ function AchievementsRow() {
 }
 
 function BackupRows() {
-  const { accent, accent3 } = useAccentColors();
   const [showExport, setShowExport] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [showImport, setShowImport] = useState(false);
@@ -623,144 +593,63 @@ function BackupRows() {
         onPress={() => setShowImport(true)}
       />
 
-      <Modal visible={showExport} transparent animationType="fade" onRequestClose={() => setShowExport(false)}>
-        <View style={backupStyles.overlay}>
-          <View style={backupStyles.box}>
-            <Text style={backupStyles.title}>Exportar configuração</Text>
-            <Text style={backupStyles.desc}>Escolha como salvar o backup.</Text>
+      <SkModal
+        visible={showExport}
+        onClose={() => setShowExport(false)}
+        title="Exportar configuração"
+        subtitle="Escolha como salvar o backup."
+        actions={<SkButton label="Fechar" onPress={() => setShowExport(false)} style={{ flex: 1 }} />}
+      >
+        {IS_WEB && (
+          <SkListItem icon="cloud-download-outline" label="Baixar arquivo .json" hasTVPreferredFocus={showExport}
+            onPress={() => runExport(() => downloadBackupWeb(), 'Arquivo baixado.')} />
+        )}
+        {Platform.OS === 'android' && (
+          <SkListItem icon="share-social-outline" label="Compartilhar / salvar arquivo" hasTVPreferredFocus={showExport && !IS_WEB}
+            onPress={() => runExport(() => shareBackup(), 'Compartilhado.')} />
+        )}
+        <SkListItem icon="copy-outline" label="Copiar para a área de transferência"
+          onPress={() => runExport(() => copyBackupToClipboard(), 'Copiado — cole em outro aparelho ou app.')} />
+      </SkModal>
 
-            {IS_WEB && (
-              <TVFocusable
-                onPress={() => runExport(() => downloadBackupWeb(), 'Arquivo baixado.')}
-                style={backupStyles.optionRow}
-                hasTVPreferredFocus
-              >
-                <Ionicons name="cloud-download-outline" size={18} color={accent} />
-                <Text style={backupStyles.optionText}>Baixar arquivo .json</Text>
-              </TVFocusable>
-            )}
-            {Platform.OS === 'android' && (
-              <TVFocusable
-                onPress={() => runExport(() => shareBackup(), 'Compartilhado.')}
-                style={backupStyles.optionRow}
-                hasTVPreferredFocus={!IS_WEB}
-              >
-                <Ionicons name="share-social-outline" size={18} color={accent} />
-                <Text style={backupStyles.optionText}>Compartilhar / salvar arquivo</Text>
-              </TVFocusable>
-            )}
-            <TVFocusable
-              onPress={() => runExport(() => copyBackupToClipboard(), 'Copiado — cole em outro aparelho ou app.')}
-              style={backupStyles.optionRow}
-            >
-              <Ionicons name="copy-outline" size={18} color={accent} />
-              <Text style={backupStyles.optionText}>Copiar para a área de transferência</Text>
-            </TVFocusable>
-
-            <View style={backupStyles.actions}>
-              <TVFocusable onPress={() => setShowExport(false)} style={backupStyles.btnCancel}>
-                <Text style={backupStyles.btnCancelText}>Fechar</Text>
-              </TVFocusable>
-            </View>
-          </View>
+      <SkModal
+        visible={showImport}
+        onClose={() => setShowImport(false)}
+        title="Importar configuração"
+        subtitle="Cole aqui o conteúdo do arquivo .json exportado."
+        actions={<>
+          <SkButton label="Cancelar" onPress={() => setShowImport(false)} hasTVPreferredFocus={showImport} style={{ flex: 1 }} />
+          <SkButton label={importBusy ? 'Importando…' : 'Importar'} variant="primary" loading={importBusy}
+            onPress={handleImport} style={{ flex: 1 }} />
+        </>}
+      >
+        <SkField
+          value={importText}
+          onChangeText={setImportText}
+          placeholder='{"version": 1, "sources": [...]}'
+          multiline
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={backupStyles.input}
+        />
+        <View style={backupStyles.pasteRow}>
+          <SkButton variant="ghost" icon="clipboard-outline" label="Colar" onPress={handlePasteFromClipboard} />
+          {IS_WEB && (
+            <SkButton variant="ghost" icon="folder-open-outline" label="Escolher arquivo"
+              onPress={async () => {
+                try { setImportText((await pickBackupFileWeb()).trim()); } catch { /* cancelou */ }
+              }} />
+          )}
         </View>
-      </Modal>
-
-      <Modal visible={showImport} transparent animationType="fade" onRequestClose={() => setShowImport(false)}>
-        <View style={backupStyles.overlay}>
-          <View style={backupStyles.box}>
-            <Text style={backupStyles.title}>Importar configuração</Text>
-            <Text style={backupStyles.desc}>Cole aqui o conteúdo do arquivo .json exportado.</Text>
-            <TextInput
-              style={backupStyles.input}
-              value={importText}
-              onChangeText={setImportText}
-              placeholder='{"version": 1, "sources": [...]}'
-              placeholderTextColor={colors.text3}
-              multiline
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-            <TVFocusable onPress={handlePasteFromClipboard} style={backupStyles.pasteBtn}>
-              <Ionicons name="clipboard-outline" size={14} color={colors.text2} />
-              <Text style={backupStyles.pasteBtnText}>Colar da área de transferência</Text>
-            </TVFocusable>
-            {IS_WEB && (
-              <TVFocusable
-                onPress={async () => {
-                  try { setImportText((await pickBackupFileWeb()).trim()); } catch { /* cancelou */ }
-                }}
-                style={backupStyles.pasteBtn}
-              >
-                <Ionicons name="folder-open-outline" size={14} color={colors.text2} />
-                <Text style={backupStyles.pasteBtnText}>Escolher arquivo .json</Text>
-              </TVFocusable>
-            )}
-            <View style={backupStyles.actions}>
-              <TVFocusable onPress={() => setShowImport(false)} style={backupStyles.btnCancel}>
-                <Text style={backupStyles.btnCancelText}>Cancelar</Text>
-              </TVFocusable>
-              <TVFocusable onPress={handleImport} style={[backupStyles.btnConfirm, { backgroundColor: accent3 }]}>
-                <Text style={backupStyles.btnConfirmText}>{importBusy ? 'Importando…' : 'Importar'}</Text>
-              </TVFocusable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      </SkModal>
     </>
   );
 }
 
 const backupStyles = StyleSheet.create({
-  overlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.7)',
-    alignItems: 'center', justifyContent: 'center', padding: spacing.xl,
-  },
-  box: {
-    width: '100%', maxWidth: 420,
-    backgroundColor: colors.bg1, borderRadius: radius.xl,
-    borderWidth: 1, borderColor: colors.border,
-    padding: spacing.xl, gap: spacing.sm,
-  },
-  title: { fontSize: fontSize.lg, fontWeight: '600', color: colors.text1 },
-  desc: { fontSize: 12.5, color: colors.text2 },
-  // Folga ≥ anel (5px fora + zoom): a ScrollView cortava o anel da 1ª/última linha.
-  optionScroll: { maxHeight: 340, flexGrow: 0, marginHorizontal: -10 },
-  optionScrollInner: { gap: 6, paddingVertical: 10, paddingHorizontal: 10 },
-  swatch: { width: 14, height: 14, borderRadius: 7, borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)' },
   swatchSm: { width: 8, height: 8, borderRadius: 4, marginRight: 2 },
-  optionRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    paddingVertical: 13, paddingHorizontal: 14,
-    borderRadius: radius.md,
-  },
-  optionText: { fontSize: fontSize.sm, fontFamily: fontFamily.medium, color: colors.text2 },
-  optionTextOn: { fontFamily: fontFamily.semiBold, color: colors.text1 },
-  pasteBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    alignSelf: 'flex-start',
-    paddingVertical: 6,
-  },
-  pasteBtnText: { fontSize: 12, fontWeight: '500', color: colors.text2 },
-  input: {
-    minHeight: 120, maxHeight: 220,
-    backgroundColor: colors.bg2, borderRadius: radius.md,
-    borderWidth: 1, borderColor: colors.border,
-    padding: spacing.sm, color: colors.text1, fontSize: 12,
-    textAlignVertical: 'top',
-  },
-  actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
-  btnCancel: {
-    flex: 1, height: 44, borderRadius: radius.md,
-    backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  btnCancelText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.text2 },
-  btnConfirm: {
-    flex: 1, height: 44, borderRadius: radius.md,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  btnConfirmText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.white },
+  input: { minHeight: 120, maxHeight: 220, fontSize: 13, textAlignVertical: 'top' },
+  pasteRow: { flexDirection: 'row', gap: spacing.sm },
 });
 
 // ── XtreamSourceCard ────────────────────────────────────────────────────────

@@ -1,25 +1,24 @@
 // BottomTabBar.tsx — Mobile bottom tab bar matching MTabBar design
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, Animated } from 'react-native';
+import { IS_WEB } from '../utils/tvDetect';
+import { useAccentColors } from '../hooks/useAccentColors';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import TVFocusable from './TVFocusable';
 import { colors } from '../utils/theme';
-import { LAUNCH_YEAR } from '../utils/channelUtils';
-import { useStore } from '../store/useStore';
 
+// 5 abas fixas, mesmos ícones do trilho da TV. Busca e Guia ficam no TopHeader;
+// Lançamentos do ano tem "Ver tudo" na Home e chips na busca.
 const STATIC_TABS_BEFORE = [
-  { id: 'home',      label: 'Início',    icon: 'home-outline',   activeIcon: 'home'   },
-  { id: 'favorites', label: 'Favoritos', icon: 'heart-outline',  activeIcon: 'heart'  },
-  { id: 'live',      label: 'Ao Vivo',   icon: 'radio-outline',  activeIcon: 'radio'  },
-  { id: 'epg',       label: 'Guia',      icon: 'calendar-outline', activeIcon: 'calendar' },
-  { id: 'movies',    label: 'Filmes',    icon: 'film-outline',   activeIcon: 'film'   },
-  { id: 'series',    label: 'Séries',    icon: 'tv-outline',     activeIcon: 'tv'     },
+  { id: 'home',      label: 'Início',      icon: 'home-outline',   activeIcon: 'home'   },
+  { id: 'live',      label: 'Ao vivo',     icon: 'tv-outline',     activeIcon: 'tv'     },
+  { id: 'movies',    label: 'Filmes',      icon: 'film-outline',   activeIcon: 'film'   },
+  { id: 'series',    label: 'Séries',      icon: 'albums-outline', activeIcon: 'albums' },
 ];
 
 const STATIC_TABS_AFTER = [
-  { id: 'year',      label: LAUNCH_YEAR, icon: 'star-outline',   activeIcon: 'star'   },
-  { id: 'search',    label: 'Buscar',    icon: 'search-outline', activeIcon: 'search' },
+  { id: 'favorites', label: 'Minha lista', icon: 'star-outline',   activeIcon: 'star'   },
 ];
 
 interface Props {
@@ -28,10 +27,27 @@ interface Props {
   jellyfinSources?: Array<{ id: string; serverName?: string; name: string }>;
 }
 
+/** Fundo da aba ativa: cresce do centro ao ativar (driver nativo, sem relayout). */
+function PillBg({ on }: { on: boolean }) {
+  const a = useRef(new Animated.Value(on ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.spring(a, { toValue: on ? 1 : 0, speed: 22, bounciness: 5, useNativeDriver: !IS_WEB }).start();
+  }, [on]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, styles.pillBg, {
+        opacity: a,
+        transform: [{ scaleX: a.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }],
+      }]}
+    />
+  );
+}
+
 export default function BottomTabBar({ active, onPress, jellyfinSources }: Props) {
-  const showEpg = useStore(s => s.settings.showEpg);
+  const { accent } = useAccentColors();
   const tabs = [
-    ...STATIC_TABS_BEFORE.filter(t => t.id !== 'epg' || showEpg),
+    ...STATIC_TABS_BEFORE,
     ...(jellyfinSources ?? []).map(s => ({
       id: `jf-${s.id}`,
       label: s.serverName || s.name,
@@ -50,12 +66,7 @@ export default function BottomTabBar({ active, onPress, jellyfinSources }: Props
         pointerEvents="none"
       />
       <View style={styles.bar}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
-          bounces={false}
-        >
+        <View style={styles.row}>
           {tabs.map(t => {
             const on = t.id === active;
             return (
@@ -65,18 +76,21 @@ export default function BottomTabBar({ active, onPress, jellyfinSources }: Props
                 onPress={() => onPress(t.id)}
                 style={styles.tab}
               >
-                <Ionicons
-                  name={(on ? t.activeIcon : t.icon) as any}
-                  size={20}
-                  color={on ? colors.text1 : colors.text3}
-                />
-                <Text style={[styles.label, on && styles.labelActive]}>
+                <View style={styles.pill}>
+                  <PillBg on={on} />
+                  <Ionicons
+                    name={(on ? t.activeIcon : t.icon) as any}
+                    size={20}
+                    color={on ? accent : colors.text3}
+                  />
+                </View>
+                <Text numberOfLines={1} style={[styles.label, on && styles.labelActive]}>
                   {t.label}
                 </Text>
               </TVFocusable>
             );
           })}
-        </ScrollView>
+        </View>
       </View>
     </View>
   );
@@ -103,17 +117,22 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.borderSoft,
   },
-  scrollContent: {
+  // Abas dividem a largura (máx. 480 centralizado em tablet/paisagem).
+  row: {
+    flexDirection: 'row',
     paddingHorizontal: 6,
-    gap: 0,
-    // Centraliza quando as abas não preenchem a largura (tablet, celular
-    // deitado). Sem isto elas ficavam amontoadas à esquerda com um vazio à
-    // direita — a cara de "layout de celular esticado". Quando as abas passam
-    // da largura, o flexGrow não faz efeito e a rolagem volta a valer.
-    flexGrow: 1,
-    justifyContent: 'center',
+    width: '100%',
+    maxWidth: 480,
+    alignSelf: 'center',
+  },
+  // maxWidth: com fontes Jellyfin extras (>5 abas) a pílula encolhe com a aba.
+  pillBg: { borderRadius: 14, backgroundColor: colors.accentSoft },
+  pill: {
+    width: 52, maxWidth: '100%', height: 28, borderRadius: 14,
+    alignItems: 'center', justifyContent: 'center',
   },
   tab: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
@@ -122,10 +141,10 @@ const styles = StyleSheet.create({
     // mesmo problema com hitSlop, aqui faltava.
     minHeight: 48,
     paddingVertical: 4,
-    paddingHorizontal: 14,
+    paddingHorizontal: 2,
   },
   label: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '500',
     color: colors.text3,
     letterSpacing: 0.2,

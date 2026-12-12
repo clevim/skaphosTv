@@ -16,7 +16,7 @@ export const FAVORITES_GROUPS = ['Ao vivo', 'Filmes', 'Séries'] as const;
 export const NAV_ITEMS = [
   { key: 'home',      label: 'Início',    icon: 'home-outline'   },
   { key: 'favorites', label: 'Favoritos', icon: 'heart-outline'  },
-  { key: 'live',      label: 'Ao Vivo',   icon: 'radio-outline'  },
+  { key: 'live',      label: 'Ao vivo',   icon: 'radio-outline'  },
   { key: 'movies',    label: 'Filmes',    icon: 'film-outline'   },
   { key: 'series',    label: 'Séries',    icon: 'tv-outline'     },
   { key: 'year',      label: LAUNCH_YEAR, icon: 'star-outline'   },

@@ -13,11 +13,10 @@
  * limitação e apontamos para Exportar/Importar nos Ajustes.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import Ionicons from '@expo/vector-icons/Ionicons';
-import TVFocusable from './TVFocusable';
-import { colors, fontSize, radius, spacing, fontFamily, shadow } from '../utils/theme';
+import { SkModal, SkButton, SkListItem } from './sk';
+import { colors, fontSize, radius, spacing, fontFamily } from '../utils/theme';
 import { useAccentColors } from '../hooks/useAccentColors';
 import { IS_WEB } from '../utils/tvDetect';
 import { startPairingServer, PairingPayload, PairingServer } from '../utils/pairingServer';
@@ -52,7 +51,8 @@ export default function PairingSetupModal({ visible, onClose, onSource }: Props)
     if (!visible || !scope) {
       serverRef.current?.stop();
       serverRef.current = null;
-      if (!visible) { setScope(null); setStatus('choose'); }
+      // Reseta depois da saída animada do modal (senão o cartão pula pra lista ao fechar).
+      if (!visible) { const t = setTimeout(() => { setScope(null); setStatus('choose'); }, 220); return () => clearTimeout(t); }
       return;
     }
     const session = ++sessionRef.current;
@@ -92,11 +92,15 @@ export default function PairingSetupModal({ visible, onClose, onSource }: Props)
   const isLocalhostUrl = IS_WEB && /\/\/(localhost|127\.0\.0\.1)/.test(url);
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.overlay}>
+    <SkModal
+      visible={visible}
+      onClose={onClose}
+      sheet={false}
+      maxWidth={500}
+      title="Sincronizar dispositivos"
+      actions={<SkButton label={status === 'ready' ? 'Cancelar' : 'Fechar'} onPress={onClose} style={{ flex: 1 }} />}
+    >
         <View style={styles.box}>
-          {/* Um título só (antes: rótulo de seção + ícone em bolha + título repetiam a mesma coisa). */}
-          <Text style={styles.title}>Sincronizar dispositivos</Text>
 
           {(
             <>
@@ -105,21 +109,14 @@ export default function PairingSetupModal({ visible, onClose, onSource }: Props)
                   <Text style={styles.desc}>O que você quer receber do celular?</Text>
                   <View style={styles.scopeList}>
                     {SCOPE_OPTIONS.map((opt, i) => (
-                      <TVFocusable
+                      <SkListItem
                         key={opt.key}
+                        icon={opt.icon as any}
+                        label={opt.label}
+                        sub={opt.desc}
                         onPress={() => setScope(opt.key)}
-                        style={styles.scopeRow}
                         hasTVPreferredFocus={i === 0}
-                        borderRadius={radius.md}
-                        focusScale={1}
-                      >
-                        <Ionicons name={opt.icon as any} size={20} color={colors.text3} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.scopeLabel}>{opt.label}</Text>
-                          <Text style={styles.scopeDesc}>{opt.desc}</Text>
-                        </View>
-                        <Ionicons name="chevron-forward" size={14} color={colors.text3} />
-                      </TVFocusable>
+                      />
                     ))}
                   </View>
                 </>
@@ -168,46 +165,13 @@ export default function PairingSetupModal({ visible, onClose, onSource }: Props)
             </>
           )}
 
-          <TVFocusable onPress={onClose} style={styles.cancelBtn}>
-            <Text style={styles.cancelText}>{status === 'ready' ? 'Cancelar' : 'Fechar'}</Text>
-          </TVFocusable>
         </View>
-      </View>
-    </Modal>
+    </SkModal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  box: {
-    ...shadow.floating,
-    width: 460,
-    maxWidth: '90%',
-    backgroundColor: colors.bg1,
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.xl,
-    alignItems: 'center',
-  },
-  head: { alignSelf: 'stretch', marginBottom: spacing.md },
-  iconWrap: {
-    width: 44, height: 44, borderRadius: 22,
-    alignItems: 'center', justifyContent: 'center',
-    marginBottom: spacing.md,
-  },
-  title: {
-    fontSize: fontSize.lg,
-    fontFamily: fontFamily.semiBold,
-    color: colors.text1,
-    marginBottom: spacing.sm,
-    textAlign: 'center',
-  },
+  box: { alignItems: 'center', gap: spacing.sm },
   center: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xl },
   desc: {
     fontSize: fontSize.sm,
@@ -221,18 +185,6 @@ const styles = StyleSheet.create({
   warnText: { color: colors.yellow },
 
   scopeList: { alignSelf: 'stretch', gap: 8, marginBottom: spacing.md },
-  scopeRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
-    backgroundColor: colors.bg2,
-    borderRadius: radius.md,
-    paddingVertical: 12, paddingHorizontal: 14,
-  },
-  scopeIcon: {
-    width: 34, height: 34, borderRadius: 10,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  scopeLabel: { fontSize: fontSize.md, fontFamily: fontFamily.semiBold, color: colors.text1 },
-  scopeDesc: { fontSize: fontSize.sm, color: colors.text3, marginTop: 2 },
 
   qrWrap: {
     backgroundColor: colors.white,
@@ -253,14 +205,4 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   waitText: { fontSize: fontSize.sm, fontFamily: fontFamily.regular, color: colors.text2 },
-  cancelBtn: {
-    marginTop: spacing.sm,
-    paddingHorizontal: 32,
-    height: 48, justifyContent: 'center',
-    borderRadius: radius.md,
-    backgroundColor: colors.bg2,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  cancelText: { fontSize: fontSize.md, color: colors.text1, fontFamily: fontFamily.semiBold },
 });

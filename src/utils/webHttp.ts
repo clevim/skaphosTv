@@ -50,20 +50,10 @@ if (Platform.OS === 'web') {
     });
   }
 
-  // Polyfill do Alert para o navegador. Cobre todos os call sites de uma vez.
+  // Polyfill do Alert para o navegador: manda pro AppAlert temático (mesmo
+  // modal da TV/celular) em vez do confirm()/alert() cinza do navegador.
+  // require tardio: evita ciclo de import no boot.
   Alert.alert = ((title?: string, message?: string, buttons?: any[]) => {
-    const text = [title, message].filter(Boolean).join('\n\n');
-    if (buttons && buttons.length >= 2) {
-      const cancel = buttons.find(b => b.style === 'cancel');
-      const confirm = buttons.find(b => b.style !== 'cancel') ?? buttons[buttons.length - 1];
-      // eslint-disable-next-line no-alert
-      const ok = window.confirm(text);
-      const chosen = ok ? confirm : cancel;
-      chosen?.onPress?.();
-    } else {
-      // eslint-disable-next-line no-alert
-      window.alert(text);
-      buttons?.[0]?.onPress?.();
-    }
+    require('../components/AppAlert').showAlert(title ?? '', message, buttons);
   }) as typeof Alert.alert;
 }

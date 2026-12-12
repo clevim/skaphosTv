@@ -69,7 +69,8 @@ export interface AudioTrack {
 }
 
 export type RootStackParamList = {
-  Home: undefined;
+  /** tab: aba a abrir (trilho da TV chamado de outra tela). */
+  Home: { tab?: string } | undefined;
   Player: {
     channel: Channel;
     initialSubtitleIndex?: number | null;

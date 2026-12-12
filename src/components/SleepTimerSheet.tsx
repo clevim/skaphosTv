@@ -4,6 +4,7 @@ import React, { useRef, useState, useCallback, useEffect } from 'react';
 import { View, Text, StyleSheet, PanResponder, GestureResponderEvent, ScrollView, useWindowDimensions } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import SheetPanel from './SheetPanel';
 import TVFocusable from './TVFocusable';
 import { colors, radius, fontFamily } from '../utils/theme';
 import { sheet, PANEL_W } from './playerSheetStyles';
@@ -93,7 +94,7 @@ export default function SleepTimerSheet({ visible, selectedMinutes, onSelect, on
   return (
     <View style={sheet.root} pointerEvents="box-none">
       <View style={StyleSheet.absoluteFillObject} onTouchEnd={onClose} {...({ focusable: false } as any)} />
-      <View style={sheet.panel}>
+      <SheetPanel style={sheet.panel}>
         <ScrollView contentContainerStyle={styles.inner} showsVerticalScrollIndicator={false}>
           <Text style={sheet.title}>Desligar em</Text>
           {/* Contexto do estado atual: sem isto não dava pra saber se já estava ligado */}
@@ -156,7 +157,7 @@ export default function SleepTimerSheet({ visible, selectedMinutes, onSelect, on
             </TVFocusable>
           </View>
         </ScrollView>
-      </View>
+      </SheetPanel>
     </View>
   );
 }

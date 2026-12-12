@@ -2,7 +2,7 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TextInput, Pressable,
   ScrollView, ActivityIndicator, KeyboardAvoidingView,
-  Platform, Modal, useWindowDimensions, Keyboard, BackHandler,
+  Platform, useWindowDimensions, Keyboard, BackHandler,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -14,7 +14,7 @@ import { useWatchProgress } from '../store/watchProgress';
 import type { ChannelIndex } from '../store/channelIndex';
 import { cleanGroupName } from '../utils/channelUtils';
 import TVFocusable, { TVFocusableHandle } from '../components/TVFocusable';
-import { SkSectionHeader } from '../components/sk';
+import { SkSectionHeader, SkModal, SkButton } from '../components/sk';
 import { useAccentColors, withAlpha } from '../hooks/useAccentColors';
 import { parseM3U } from '../utils/m3uParser';
 import { loadXtreamPhased, XtreamPhase } from '../utils/xtreamPhasedLoader';
@@ -106,8 +106,11 @@ interface PhaseStatus {
   state: 'waiting' | 'loading' | 'done' | 'error';
 }
 
+/** Cargas Xtream em segundo plano em andamento (store.bgLoad é um só). */
+let activeBgLoads = 0;
+
 const PHASE_LABELS: Record<XtreamPhase, string> = {
-  live:   'Ao Vivo',
+  live:   'Ao vivo',
   vod:    'Filmes',
   series: 'Séries',
 };
@@ -148,7 +151,7 @@ export default function SetupScreen() {
 
   // Progresso faseado (Xtream)
   const [phases, setPhases] = useState<Record<XtreamPhase, PhaseStatus>>({
-    live:   { label: 'Ao Vivo', count: 0, state: 'waiting' },
+    live:   { label: 'Ao vivo', count: 0, state: 'waiting' },
     vod:    { label: 'Filmes',  count: 0, state: 'waiting' },
     series: { label: 'Séries',  count: 0, state: 'waiting' },
   });
@@ -329,7 +332,7 @@ export default function SetupScreen() {
     setConnectionResult(null);
     setShowPhases(true);
     setPhases({
-      live:   { label: 'Ao Vivo', count: 0, state: 'waiting' },
+      live:   { label: 'Ao vivo', count: 0, state: 'waiting' },
       vod:    { label: 'Filmes',  count: 0, state: 'waiting' },
       series: { label: 'Séries',  count: 0, state: 'waiting' },
     });
@@ -342,7 +345,7 @@ export default function SetupScreen() {
         headers: { 'User-Agent': 'okhttp/4.9.0' },
         validateStatus: () => true, // aceita qualquer status
       });
-      if (testRes.status === 401 || testRes.data === false) {
+      if (testRes.status === 401 || testRes.data === false || testRes.data?.user_info?.auth === 0) {
         setIsLoadingLocal(false);
         showAlert('Usuário ou senha não aceitos', `O servidor ${host} respondeu, mas recusou o login. Confira usuário e senha com seu provedor.`);
         return;
@@ -362,17 +365,28 @@ export default function SetupScreen() {
     const sourceName = (override?.name ?? xName).trim() || `Xtream: ${host}`;
     let totalLoaded = 0;
     let sourceAdded = false;
+    // Em segundo plano = o usuário já voltou pro app depois da primeira fase com
+    // conteúdo; as fases seguintes só atualizam o store (e o rótulo de progresso).
+    let background = false;
     const phaseErrors: string[] = [];
+    const setBgLoad = useStore.getState().setBgLoad;
+    let markReady: (label: string) => void = () => {};
+    const firstReady = new Promise<string>(r => { markReady = r; });
 
-    await loadXtreamPhased({
+    // Fonte removida no meio da carga em segundo plano: não reinsere canais órfãos.
+    const sourceGone = () => sourceAdded && !useStore.getState().sources.some(s => s.id === sourceId);
+
+    const loading = loadXtreamPhased({
       host,
       username: user,
       password: pass,
       onPhaseStart: (phase) => {
         updatePhase(phase, { state: 'loading', count: 0 });
+        if (background) setBgLoad(PHASE_LABELS[phase]);
       },
       onProgress: (phase, count) => {
         updatePhase(phase, { count });
+        if (background && count > 0) setBgLoad(`${PHASE_LABELS[phase]} · ${count.toLocaleString('pt-BR')}`);
       },
       onPhaseComplete: async (result) => {
         updatePhase(result.phase, { state: 'done', count: result.channels.length });
@@ -394,10 +408,12 @@ export default function SetupScreen() {
             password: pass,
             addedAt: Date.now(),
             channelCount: 0, // atualizado ao final
+            partial: true,   // até a última fase terminar (ver finish)
           };
           if (editingId) updateSource(sourceId, xtreamSource); else addSource(xtreamSource);
           await replaceSourceChannels(sourceId, result.channels, result.groups);
-        } else {
+          markReady(`${result.channels.length.toLocaleString('pt-BR')} ${result.phase === 'live' ? 'canais ao vivo' : 'itens'}`);
+        } else if (!sourceGone()) {
           // Fases seguintes: merge incremental, mantendo o vínculo com a fonte
           await appendChannels(result.channels, result.groups, sourceId);
         }
@@ -410,34 +426,54 @@ export default function SetupScreen() {
       },
     });
 
-    setIsLoadingLocal(false);
+    // Fecha a carga: total real na fonte, tira a marca de parcial e força o flush
+    // do save (debounced) — sem ele, fechar o app logo depois deixava no disco uma
+    // versão sem a última fase.
+    const finish = async () => {
+      if (sourceGone()) return;
+      updateSource(sourceId, { channelCount: totalLoaded, partial: false });
+      const tFlush = Date.now();
+      await useStore.getState().saveChannelsToStorage();
+      dlog(`[perf][flush] save final no disco: ${Date.now() - tFlush}ms`);
+    };
 
-    if (totalLoaded === 0) {
+    // Não espera as 3 fases: assim que a primeira com conteúdo grava (normalmente
+    // Ao Vivo, segundos), o usuário entra no app. Filmes/séries (séries pode levar
+    // minutos) seguem em segundo plano com o progresso no trilho/Home.
+    // `loading` só resolve antes de firstReady quando nenhuma fase trouxe conteúdo
+    // (o loader aguarda onPhaseComplete, que dispara markReady).
+    let ready: string | null;
+    try {
+      ready = await Promise.race([firstReady, loading.then(() => null)]);
+    } catch (e: any) {
+      ready = null;
+      phaseErrors.push(e?.message ?? 'Falha ao gravar o catálogo.');
+    }
+    setIsLoadingLocal(false);
+    setEditingSourceId(null);
+
+    if (ready === null) {
       const detail = phaseErrors.length > 0
         ? phaseErrors.join('\n')
         : 'O servidor não enviou conteúdo. Confira endereço, usuário e senha.';
       showAlert('Nada foi carregado', detail);
       setShowPhases(false);
-    } else {
-      // Atualiza o channelCount da fonte com o total real carregado
-      updateSource(sourceId, { channelCount: totalLoaded });
-      // Força o flush do save (debounced) ANTES de avisar "Pronto!" — sem isso,
-      // se o usuário fechar o app logo em seguida, o disco podia ficar com uma
-      // versão mais velha (ex.: sem a fase de séries) e o próximo boot recarregava
-      // tudo de novo silenciosamente achando o cache incompleto.
-      const tFlush = Date.now();
-      await useStore.getState().saveChannelsToStorage();
-      dlog(`[perf][flush] save final no disco: ${Date.now() - tFlush}ms`);
-      setEditingSourceId(null);
-      setConnectionResult({ success: true, channels: totalLoaded, vod: 0, latency: 0 });
-      showAlert(
-        isFirstSource ? 'Tudo pronto!' : 'Pronto!',
-        isFirstSource
-          ? `${totalLoaded} itens te esperando. Bom mergulho.`
-          : `${totalLoaded} itens carregados.`,
-        [{ text: 'OK', onPress: () => navigation.goBack() }],
-      );
+      return;
     }
+
+    background = true;
+    activeBgLoads++;
+    setBgLoad('Filmes e séries');
+    loading
+      .then(finish)
+      .catch(e => console.warn('[Xtream] carga em segundo plano falhou:', e?.message))
+      // Só limpa o indicador quando a ÚLTIMA carga em segundo plano termina.
+      .finally(() => { if (--activeBgLoads === 0) setBgLoad(null); });
+    showAlert(
+      isFirstSource ? 'Tudo pronto!' : 'Fonte conectada',
+      `${ready} prontos. Filmes e séries continuam chegando enquanto você assiste.`,
+      [{ text: 'Começar', onPress: () => navigation.goBack() }],
+    );
   };
 
   const stopQCPoll = () => {
@@ -534,15 +570,7 @@ export default function SetupScreen() {
     }
   };
 
-  const deleteSource = (id: string, name: string) => {
-    if (IS_WEB) {
-      if (window.confirm(`Remover "${name}"?`)) {
-        removeSource(id);
-      }
-      return;
-    }
-    setDeleteTarget({ id, name });
-  };
+  const deleteSource = (id: string, name: string) => setDeleteTarget({ id, name });
 
   const confirmDelete = () => {
     if (!deleteTarget) return;
@@ -995,30 +1023,7 @@ export default function SetupScreen() {
           onSource={handlePairedSource}
         />
 
-        {/* Delete confirmation modal */}
-        <Modal visible={!!deleteTarget} transparent animationType="fade" onRequestClose={() => setDeleteTarget(null)}>
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalBox}>
-              <View style={styles.modalIconWrap}>
-                <Ionicons name="trash-outline" size={22} color={colors.red} />
-              </View>
-              <Text style={styles.modalTitle}>Remover fonte</Text>
-              <Text style={styles.modalDesc}>
-                Remover <Text style={styles.modalName}>"{deleteTarget?.name}"</Text>?{'\n'}
-                Os canais desta fonte serão removidos.
-              </Text>
-              <View style={styles.modalActions}>
-                <TVFocusable onPress={() => setDeleteTarget(null)} style={[styles.modalBtn, styles.modalBtnCancel]} hasTVPreferredFocus>
-                  <Text style={styles.modalBtnCancelText}>Cancelar</Text>
-                </TVFocusable>
-                <TVFocusable onPress={confirmDelete} style={[styles.modalBtn, styles.modalBtnDelete]}>
-                  <Ionicons name="trash-outline" size={14} color={colors.white} />
-                  <Text style={styles.modalBtnDeleteText}>Remover</Text>
-                </TVFocusable>
-              </View>
-            </View>
-          </View>
-        </Modal>
+        <DeleteSourceModal target={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
 
         <CategoryOverrideModal
           source={categoryTarget}
@@ -1204,30 +1209,7 @@ export default function SetupScreen() {
         onClose={() => setShowScanner(false)}
       />
 
-      {/* Delete confirmation modal */}
-      <Modal visible={!!deleteTarget} transparent animationType="fade" onRequestClose={() => setDeleteTarget(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalBox}>
-            <View style={styles.modalIconWrap}>
-              <Ionicons name="trash-outline" size={22} color={colors.red} />
-            </View>
-            <Text style={styles.modalTitle}>Remover fonte</Text>
-            <Text style={styles.modalDesc}>
-              Remover <Text style={styles.modalName}>"{deleteTarget?.name}"</Text>?{'\n'}
-              Os canais desta fonte serão removidos.
-            </Text>
-            <View style={styles.modalActions}>
-              <TVFocusable onPress={() => setDeleteTarget(null)} style={[styles.modalBtn, styles.modalBtnCancel]}>
-                <Text style={styles.modalBtnCancelText}>Cancelar</Text>
-              </TVFocusable>
-              <TVFocusable onPress={confirmDelete} style={[styles.modalBtn, styles.modalBtnDelete]}>
-                <Ionicons name="trash-outline" size={14} color={colors.white} />
-                <Text style={styles.modalBtnDeleteText}>Remover</Text>
-              </TVFocusable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <DeleteSourceModal target={deleteTarget} onCancel={() => setDeleteTarget(null)} onConfirm={confirmDelete} />
 
       <CategoryOverrideModal
         source={categoryTarget}
@@ -1236,6 +1218,31 @@ export default function SetupScreen() {
         onChange={saveGroupTypeOverride}
       />
     </KeyboardAvoidingView>
+  );
+}
+
+// ─── DeleteSourceModal ───────────────────────────────────────────
+// Era duplicado (TV e celular). O nome fica num ref para a saída animada
+// do modal não piscar vazia quando o alvo volta a null.
+
+function DeleteSourceModal({ target, onCancel, onConfirm }: {
+  target: { name: string } | null; onCancel: () => void; onConfirm: () => void;
+}) {
+  const name = useRef('');
+  if (target) name.current = target.name;
+  return (
+    <SkModal
+      visible={!!target}
+      onClose={onCancel}
+      sheet={false}
+      maxWidth={440}
+      title="Remover fonte?"
+      subtitle={`"${name.current}" e todos os canais dela saem do app. Dá pra adicionar de novo depois.`}
+      actions={<>
+        <SkButton label="Cancelar" onPress={onCancel} hasTVPreferredFocus={!!target} style={{ flex: 1 }} />
+        <SkButton label="Remover" icon="trash-outline" variant="danger" onPress={onConfirm} style={{ flex: 1 }} />
+      </>}
+    />
   );
 }
 
@@ -1346,7 +1353,7 @@ const ppStyles = StyleSheet.create({
 // não classifica bem. Some sozinho se a fonte ainda não tem canais carregados.
 
 const TYPE_OPTIONS: { key: 'live' | 'movies' | 'series'; label: string }[] = [
-  { key: 'live',   label: 'Ao Vivo' },
+  { key: 'live',   label: 'Ao vivo' },
   { key: 'movies', label: 'Filme'   },
   { key: 'series', label: 'Série'   },
 ];
@@ -1375,86 +1382,61 @@ function CategoryOverrideModal({ source, channelIndex, onClose, onChange }: {
   rows.sort((a, b) => cleanGroupName(a.group).localeCompare(cleanGroupName(b.group)));
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
-        <View style={[styles.modalBox, coStyles.box]}>
-          <Text style={styles.modalTitle}>Corrigir categorias</Text>
-          <Text style={styles.modalDesc}>
-            {source.name} — toque num tipo pra corrigir manualmente um grupo
-            classificado errado. "Auto" volta a deixar a detecção automática decidir.
-          </Text>
-          <ScrollView style={coStyles.list}>
-            {rows.length === 0 && (
-              <Text style={coStyles.empty}>Nenhum grupo carregado ainda pra esta fonte.</Text>
-            )}
-            {rows.map(({ group, type, overridden }) => (
-              <View key={group} style={coStyles.row}>
-                <Text style={coStyles.groupName} numberOfLines={1}>{cleanGroupName(group)}</Text>
-                <View style={coStyles.options}>
-                  {TYPE_OPTIONS.map(opt => (
-                    <TVFocusable
-                      key={opt.key}
-                      onPress={() => onChange(source, group, opt.key === type && overridden ? null : opt.key)}
-                      style={[coStyles.optionBtn, type === opt.key && [coStyles.optionBtnActive, { backgroundColor: ac.accent, borderColor: ac.accent }]]}
-                      focusStyle={type === opt.key ? { backgroundColor: ac.accent2, borderColor: ac.accent2 } : undefined}
-                      borderRadius={6}
-                    >
-                      <Text style={[coStyles.optionText, type === opt.key && coStyles.optionTextActive]}>
-                        {opt.label}
-                      </Text>
-                    </TVFocusable>
-                  ))}
-                  {overridden && (
-                    <TVFocusable accessibilityLabel="Restaurar categoria" onPress={() => onChange(source, group, null)} style={coStyles.resetBtn} hitSlop={11} borderRadius={6}>
-                      <Ionicons name="refresh-outline" size={14} color={colors.text3} />
-                    </TVFocusable>
-                  )}
-                </View>
-              </View>
-            ))}
-          </ScrollView>
-          <View style={styles.modalActions}>
-            <TVFocusable onPress={onClose} style={[styles.modalBtn, styles.modalBtnCancel]} hasTVPreferredFocus>
-              <Text style={styles.modalBtnCancelText}>Fechar</Text>
-            </TVFocusable>
+    <SkModal
+      visible
+      onClose={onClose}
+      maxWidth={620}
+      scroll
+      title="Corrigir categorias"
+      subtitle={`${source.name}: escolha o tipo certo de um grupo classificado errado. Tocar de novo no tipo marcado volta ao automático.`}
+      actions={<SkButton label="Fechar" onPress={onClose} hasTVPreferredFocus style={{ flex: 1 }} />}
+    >
+      {rows.length === 0 && (
+        <Text style={coStyles.empty}>Nenhum grupo carregado ainda pra esta fonte.</Text>
+      )}
+      {rows.map(({ group, type, overridden }) => (
+        <View key={group} style={coStyles.row}>
+          <View style={{ flex: 1 }}>
+            <Text style={coStyles.groupName} numberOfLines={1}>{cleanGroupName(group)}</Text>
+            <Text style={coStyles.groupMode}>{overridden ? 'Manual' : 'Automático'}</Text>
+          </View>
+          {/* Segmentado: um trilho só, o tipo ativo é a pílula clara dentro dele. */}
+          <View style={coStyles.segment}>
+            {TYPE_OPTIONS.map(opt => {
+              const on = type === opt.key;
+              return (
+                <TVFocusable
+                  key={opt.key}
+                  accessibilityLabel={`${cleanGroupName(group)}: ${opt.label}`}
+                  onPress={() => onChange(source, group, on && overridden ? null : opt.key)}
+                  style={[coStyles.segBtn, on && { backgroundColor: ac.accent }]}
+                  focusStyle={on ? { backgroundColor: ac.accent2 } : undefined}
+                  borderRadius={8}
+                  focusScale={1}
+                >
+                  <Text style={[coStyles.segText, on && coStyles.segTextOn]}>{opt.label}</Text>
+                </TVFocusable>
+              );
+            })}
           </View>
         </View>
-      </View>
-    </Modal>
+      ))}
+    </SkModal>
   );
 }
 
 const coStyles = StyleSheet.create({
-  box: { maxHeight: '80%' },
-  list: { marginTop: spacing.sm, marginBottom: spacing.sm },
   empty: { fontSize: 13, color: colors.text3, textAlign: 'center', paddingVertical: spacing.lg },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.borderSoft,
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.borderSoft,
   },
-  groupName: { flex: 1, fontSize: 13, color: colors.text1 },
-  options: { flexDirection: 'row', gap: 4 },
-  optionBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: radius.sm,
-    backgroundColor: colors.bg2,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  optionBtnActive: { backgroundColor: colors.accent, borderColor: colors.accent },
-  // Foco CLAREIA o chip ativo — o FOCUS_BG translúcido padrão o escurecia
-  optionBtnActiveFocused: { backgroundColor: colors.accent2, borderColor: colors.accent2 },
-  optionText: { fontSize: 11, color: colors.text3, fontWeight: '600' },
-  optionTextActive: { color: colors.textInverse },
-  resetBtn: {
-    width: 26, height: 26, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: colors.bg2, borderRadius: radius.sm,
-  },
+  groupName: { fontSize: IS_TV ? 16 : 14, fontFamily: fontFamily.medium, color: colors.text1 },
+  groupMode: { fontSize: 12, fontFamily: fontFamily.regular, color: colors.text3, marginTop: 2 },
+  segment: { flexDirection: 'row', padding: 3, gap: 2, borderRadius: 10, backgroundColor: colors.bg0, borderWidth: 1, borderColor: colors.border },
+  segBtn: { paddingHorizontal: IS_TV ? 14 : 10, paddingVertical: IS_TV ? 8 : 6, borderRadius: 8 },
+  segText: { fontSize: IS_TV ? 14 : 12, fontFamily: fontFamily.semiBold, color: colors.text2 },
+  segTextOn: { color: colors.textInverse },
 });
 
 // ─── FormField ───────────────────────────────────────────────────
@@ -1665,18 +1647,6 @@ const styles = StyleSheet.create({
   debugScroll: { maxHeight: 300 },
   debugText: { fontSize: 11, color: colors.text2, fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', lineHeight: 18 },
 
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
-  modalBox: { width: '100%', maxWidth: 420, backgroundColor: colors.bg1, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: spacing.xl, gap: spacing.md },
-  modalIconWrap: { width: 44, height: 44, borderRadius: radius.full, backgroundColor: 'rgba(239,68,68,0.12)', borderWidth: 1, borderColor: 'rgba(239,68,68,0.25)', alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
-  modalTitle: { fontSize: fontSize.lg, fontWeight: '600', color: colors.text1 },
-  modalDesc: { fontSize: 13.5, color: colors.text2, lineHeight: 20 },
-  modalName: { color: colors.text1, fontWeight: '500' },
-  modalActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
-  modalBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 44, borderRadius: radius.md },
-  modalBtnCancel: { backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.border },
-  modalBtnCancelText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.text2 },
-  modalBtnDelete: { backgroundColor: colors.red },
-  modalBtnDeleteText: { fontSize: fontSize.sm, fontWeight: '600', color: colors.white },
 
   qcBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50, borderRadius: radius.lg, borderWidth: 1.5, borderColor: colors.accent, backgroundColor: 'transparent', marginTop: 4 },
   qcBtnText: { color: colors.accent, fontSize: fontSize.md, fontWeight: '600' },
@@ -1840,115 +1810,67 @@ function QuickConnectModal({
 }) {
   const ac = useAccentColors();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
-      <View style={qcStyles.overlay}>
-        <View style={qcStyles.sheet}>
-          <View style={qcStyles.header}>
-            <Ionicons name="phone-portrait-outline" size={IS_TV ? 22 : 18} color={ac.accent} />
-            <Text style={qcStyles.title}>Quick Connect</Text>
-          </View>
+    <SkModal
+      visible={visible}
+      onClose={onCancel}
+      sheet={false}
+      maxWidth={IS_TV ? 520 : 380}
+      title="Quick Connect"
+      actions={<SkButton label="Cancelar" onPress={onCancel} hasTVPreferredFocus={visible} style={{ flex: 1 }} />}
+    >
+      <View style={qcStyles.body}>
+        {status === 'loading' && (
+          <>
+            <ActivityIndicator color={ac.accent} size="large" />
+            <Text style={qcStyles.desc}>Conectando ao servidor…</Text>
+          </>
+        )}
 
-          <View style={qcStyles.body}>
-            {status === 'loading' && (
-              <>
-                <ActivityIndicator color={ac.accent} size="large" />
-                <Text style={qcStyles.desc}>Conectando ao servidor...</Text>
-              </>
-            )}
-
-            {status === 'waiting' && (
-              <>
-                <View style={[qcStyles.codeBox, { borderColor: ac.accent }]}>
-                  <Text style={qcStyles.code}>{code}</Text>
+        {status === 'waiting' && (
+          <>
+            {/* Um dígito por casa: lê melhor a 3 m que o código corrido. */}
+            <View style={qcStyles.codeRow}>
+              {code.split('').map((d, i) => (
+                <View key={i} style={[qcStyles.digit, { borderColor: withAlpha(ac.accent, 0.45) }]}>
+                  <Text style={qcStyles.digitText}>{d}</Text>
                 </View>
-                <Text style={qcStyles.desc}>
-                  No app Jellyfin no seu celular ou computador,{'\n'}
-                  vá em <Text style={qcStyles.bold}>Painel → Quick Connect</Text>{'\n'}
-                  e insira este código.
-                </Text>
-                <View style={qcStyles.pulseRow}>
-                  <ActivityIndicator color={colors.text3} size="small" />
-                  <Text style={qcStyles.waiting}>Aguardando aprovação...</Text>
-                </View>
-              </>
-            )}
+              ))}
+            </View>
+            <Text style={qcStyles.desc}>
+              No app Jellyfin do celular ou computador, abra{' '}
+              <Text style={qcStyles.bold}>Painel → Quick Connect</Text> e digite este código.
+            </Text>
+            <View style={qcStyles.pulseRow}>
+              <ActivityIndicator color={colors.text3} size="small" />
+              <Text style={qcStyles.waiting}>Aguardando aprovação…</Text>
+            </View>
+          </>
+        )}
 
-            {status === 'error' && (
-              <>
-                <Ionicons name="alert-circle-outline" size={IS_TV ? 52 : 40} color={colors.red} />
-                <Text style={qcStyles.errorText}>{error || 'Erro ao iniciar Quick Connect'}</Text>
-                <Text style={qcStyles.desc}>Verifique se o servidor está acessível e tente novamente.</Text>
-              </>
-            )}
-          </View>
-
-          <View style={qcStyles.actions}>
-            <TVFocusable onPress={onCancel} style={qcStyles.cancelBtn} hasTVPreferredFocus>
-              <Text style={qcStyles.cancelText}>Cancelar</Text>
-            </TVFocusable>
-          </View>
-        </View>
+        {status === 'error' && (
+          <>
+            <Ionicons name="alert-circle-outline" size={IS_TV ? 52 : 40} color={colors.red} />
+            <Text style={qcStyles.errorText}>{error || 'Erro ao iniciar o Quick Connect'}</Text>
+            <Text style={qcStyles.desc}>Confira se o servidor está acessível e tente de novo.</Text>
+          </>
+        )}
       </View>
-    </Modal>
+    </SkModal>
   );
 }
 
 const qcStyles = StyleSheet.create({
-  overlay: {
-    flex: 1, backgroundColor: 'rgba(0,0,0,0.75)',
-    justifyContent: 'center', alignItems: 'center',
-  },
-  sheet: {
-    width: IS_TV ? 500 : 340,
-    backgroundColor: colors.bg1,
-    borderRadius: radius.xl,
-    borderWidth: 1, borderColor: colors.border,
-    overflow: 'hidden',
-  },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    paddingHorizontal: IS_TV ? 28 : 20,
-    paddingVertical: IS_TV ? 20 : 16,
-    borderBottomWidth: 1, borderBottomColor: colors.borderSoft,
-  },
-  title: { fontSize: IS_TV ? 19 : 15, fontWeight: '600', color: colors.text1 },
-  body: {
-    alignItems: 'center',
-    padding: IS_TV ? 40 : 28,
-    gap: IS_TV ? 20 : 14,
-  },
-  codeBox: {
-    backgroundColor: colors.bg2,
-    borderRadius: radius.lg,
-    borderWidth: 1.5, borderColor: colors.accent,
-    paddingHorizontal: IS_TV ? 40 : 28,
-    paddingVertical: IS_TV ? 18 : 14,
-  },
-  code: {
-    fontSize: IS_TV ? 56 : 42,
-    fontWeight: '700',
-    color: colors.text1,
-    letterSpacing: IS_TV ? 14 : 10,
-    fontFamily: fontFamily.bold, fontVariant: ['tabular-nums'],
-  },
-  desc: {
-    fontSize: IS_TV ? 15 : 13, color: colors.text2,
-    textAlign: 'center', lineHeight: IS_TV ? 24 : 20,
-  },
-  bold: { color: colors.text1, fontWeight: '600' },
-  pulseRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  waiting: { fontSize: IS_TV ? 14 : 12, color: colors.text3 },
-  errorText: { fontSize: IS_TV ? 16 : 14, color: colors.red, fontWeight: '600', textAlign: 'center' },
-  actions: {
-    padding: IS_TV ? 20 : 14,
-    borderTopWidth: 1, borderTopColor: colors.borderSoft,
-  },
-  cancelBtn: {
-    height: IS_TV ? 56 : 44,
-    borderRadius: radius.md,
-    backgroundColor: colors.bg2,
-    borderWidth: 1, borderColor: colors.border,
+  body: { alignItems: 'center', paddingVertical: IS_TV ? 16 : 8, gap: IS_TV ? 20 : 14 },
+  codeRow: { flexDirection: 'row', gap: IS_TV ? 10 : 6 },
+  digit: {
+    width: IS_TV ? 58 : 42, height: IS_TV ? 72 : 54, borderRadius: radius.md,
+    backgroundColor: colors.bg0, borderWidth: 1.5,
     alignItems: 'center', justifyContent: 'center',
   },
-  cancelText: { fontSize: IS_TV ? 16 : 13, fontWeight: '500', color: colors.text2 },
+  digitText: { fontSize: IS_TV ? 36 : 26, fontFamily: fontFamily.bold, color: colors.text1, fontVariant: ['tabular-nums'] },
+  desc: { fontSize: IS_TV ? 15 : 13, color: colors.text2, textAlign: 'center', lineHeight: IS_TV ? 24 : 20 },
+  bold: { color: colors.text1, fontFamily: fontFamily.semiBold },
+  pulseRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  waiting: { fontSize: IS_TV ? 14 : 12, color: colors.text3 },
+  errorText: { fontSize: IS_TV ? 16 : 14, color: colors.red, fontFamily: fontFamily.semiBold, textAlign: 'center' },
 });

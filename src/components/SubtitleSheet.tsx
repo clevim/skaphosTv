@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import SheetPanel from './SheetPanel';
 import TVFocusable, { TVFocusableHandle } from './TVFocusable';
 import { colors, fontFamily } from '../utils/theme';
 import { sheet } from './playerSheetStyles';
@@ -62,7 +63,7 @@ export default function SubtitleSheet({
         {...({ focusable: false } as any)}
       />
 
-      <View style={sheet.panel}>
+      <SheetPanel style={sheet.panel}>
         <Text style={sheet.title}>Legendas</Text>
 
         <FlatList
@@ -140,7 +141,7 @@ export default function SubtitleSheet({
             <Text style={sheet.closeText}>Fechar</Text>
           </TVFocusable>
         </View>
-      </View>
+      </SheetPanel>
     </View>
   );
 }

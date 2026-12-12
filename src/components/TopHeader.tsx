@@ -6,16 +6,21 @@ import TVFocusable from './TVFocusable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius } from '../utils/theme';
 import { useAccentColors } from '../hooks/useAccentColors';
+import { useStore } from '../store/useStore';
 
 interface Props {
   onSettingsPress?: () => void;
   onAddPress?: () => void;
+  onSearchPress?: () => void;
+  onGuidePress?: () => void;
 }
 
-export default function TopHeader({ onSettingsPress, onAddPress }: Props) {
+export default function TopHeader({ onSettingsPress, onAddPress, onSearchPress, onGuidePress }: Props) {
+  const showEpg = useStore(s => s.settings.showEpg);
   const acc = useAccentColors();
   // Status bar agora é visível no mobile — o header precisa descer o inset dela
   const insets = useSafeAreaInsets();
+  const bgLoad = useStore(s => s.bgLoad);
   return (
     <View style={[styles.container, { paddingTop: 8 + insets.top }]}>
       {/* Logo / Wordmark */}
@@ -31,12 +36,25 @@ export default function TopHeader({ onSettingsPress, onAddPress }: Props) {
           <Text style={styles.logoText}>
             SKAPHOS<Text style={[styles.logoDot, { color: acc.accent }]}>·</Text>TV
           </Text>
-          <Text style={styles.logoSub}>IPTV</Text>
+          {/* Fonte nova trazendo filmes/séries em segundo plano */}
+          <Text style={[styles.logoSub, !!bgLoad && { color: acc.accent2 }]} numberOfLines={1}>
+            {bgLoad ? `CARREGANDO ${bgLoad.toUpperCase()}` : 'IPTV'}
+          </Text>
         </View>
       </View>
 
       {/* Right actions */}
       <View style={styles.actions}>
+        {onSearchPress && (
+          <TVFocusable accessibilityLabel="Buscar" onPress={onSearchPress} style={styles.iconBtn} hitSlop={9}>
+            <Ionicons name="search-outline" size={19} color={colors.text2} />
+          </TVFocusable>
+        )}
+        {onGuidePress && showEpg && (
+          <TVFocusable accessibilityLabel="Guia" onPress={onGuidePress} style={styles.iconBtn} hitSlop={9}>
+            <Ionicons name="calendar-outline" size={19} color={colors.text2} />
+          </TVFocusable>
+        )}
         {/* Add / manage lists */}
         <TVFocusable accessibilityLabel="Adicionar lista" onPress={onAddPress || (() => {})} style={[styles.addBtn, { backgroundColor: acc.accent }]} hitSlop={9}>
           <Ionicons name="add" size={17} color={colors.textInverse} />

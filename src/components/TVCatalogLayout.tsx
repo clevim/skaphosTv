@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     flexDirection: 'row',
-    paddingTop: 72, // space for absolute TVTopBar (14px vertical + ~14px text + 14px = ~72px)
+    paddingTop: spacing.xl, // margem segura de overscan (Android TV/Fire TV: ~27dp)
   },
 
   // Sidebar

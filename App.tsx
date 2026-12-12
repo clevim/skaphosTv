@@ -25,6 +25,14 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import SeriesScreen from './src/screens/SeriesScreen';
 import DetailScreen from './src/screens/DetailScreen';
 import TVEPGScreen from './src/screens/TVEPGScreen';
+import { withTVRail } from './src/components/TVSideRail';
+
+// TV: trilho lateral em todas as telas menos o player (tela cheia).
+const SetupR = withTVRail(SetupScreen, 'settings');
+const SettingsR = withTVRail(SettingsScreen, 'settings');
+const SeriesR = withTVRail(SeriesScreen, 'series');
+const DetailR = withTVRail(DetailScreen, '');
+const EPGR = withTVRail(TVEPGScreen, 'epg');
 import { useThemeStore } from './src/store/useThemeStore';
 import AnimatedSplash from './src/components/AnimatedSplash';
 import { setSplashCovering } from './src/utils/bootSplash';
@@ -334,11 +342,11 @@ export default function App() {
           >
             <Stack.Screen name="Home" component={HomeScreen} />
             <Stack.Screen name="Player" component={PlayerScreen} />
-            <Stack.Screen name="Setup" component={SetupScreen} />
-            <Stack.Screen name="Settings" component={SettingsScreen} />
-            <Stack.Screen name="Series" component={SeriesScreen} />
-            <Stack.Screen name="Detail" component={DetailScreen} />
-            <Stack.Screen name="EPG" component={TVEPGScreen} />
+            <Stack.Screen name="Setup" component={SetupR} />
+            <Stack.Screen name="Settings" component={SettingsR} />
+            <Stack.Screen name="Series" component={SeriesR} />
+            <Stack.Screen name="Detail" component={DetailR} />
+            <Stack.Screen name="EPG" component={EPGR} />
           </Stack.Navigator>
         </NavigationContainer>
 

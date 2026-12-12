@@ -26,6 +26,9 @@ export interface IPTVSource {
   /** Correção manual de tipo por group-title cru — sobrepõe a heurística
    *  automática (detectType) pra listas M3U que ela classifica errado. */
   groupTypeOverrides?: Record<string, 'live' | 'movies' | 'series'>;
+  /** Carga em fases ainda não terminou (filmes/séries chegando em segundo plano).
+   *  Se o app fechar no meio, o boot vê a flag e recarrega a fonte. */
+  partial?: boolean;
 }
 
 interface AppState {
@@ -43,6 +46,8 @@ interface AppState {
   groups: string[];
   selectedGroup: string | null;
   isLoading: boolean;
+  /** Carga em segundo plano de uma fonte recém-adicionada ("Filmes · 9.200"), ou null. */
+  bgLoad: string | null;
   loadError: string | null;
   currentChannel: Channel | null;
   recentChannels: Channel[];
@@ -105,6 +110,7 @@ interface AppState {
   refreshChannelIndex: () => Promise<void>;
   setSelectedGroup: (group: string | null) => void;
   setLoading: (loading: boolean) => void;
+  setBgLoad: (label: string | null) => void;
   setLoadError: (error: string | null) => void;
   setCurrentChannel: (channel: Channel) => void;
   toggleFavorite: (channelId: string) => void;
@@ -491,6 +497,7 @@ export const useStore = create<AppState>((set, get) => ({
   groups: [],
   selectedGroup: null,
   isLoading: false,
+  bgLoad: null,
   loadError: null,
   currentChannel: null,
   recentChannels: [],
@@ -608,7 +615,9 @@ export const useStore = create<AppState>((set, get) => ({
     // Atualiza o total real da fonte: este é o baseline que a reconciliação do boot
     // usa para detectar cache parcial. Sem isto, um catálogo que mudou de tamanho
     // deixaria o channelCount defasado e a fonte recarregaria da rede a cada boot.
-    const sources = state.sources.map(s =>
+    // get() de novo, não o snapshot do início: o rebuild acima é assíncrono e um
+    // addSource/updateSource feito nesse meio-tempo seria sobrescrito.
+    const sources = get().sources.map(s =>
       s.id === sourceId ? { ...s, channelCount: newChannels.length } : s,
     );
     scheduleChannelsSave(merged, groups, sources, dirty);
@@ -634,6 +643,7 @@ export const useStore = create<AppState>((set, get) => ({
 
   setSelectedGroup: (group) => set({ selectedGroup: group }),
   setLoading: (loading) => set({ isLoading: loading }),
+  setBgLoad: (bgLoad) => set({ bgLoad }),
   setLoadError: (error) => set({ loadError: error }),
 
   setCurrentChannel: (channel) => {

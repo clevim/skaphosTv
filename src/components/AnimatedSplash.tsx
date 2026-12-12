@@ -33,10 +33,11 @@ import Svg, {
   Circle, Defs, Ellipse, G, Path, RadialGradient, Rect, Stop,
 } from 'react-native-svg';
 import Animated, {
-  Easing, useAnimatedProps, useSharedValue,
-  withDelay, withRepeat, withSequence, withTiming,
+  Easing, useAnimatedProps, useDerivedValue, useFrameCallback, useSharedValue, SharedValue,
+  withDelay, withRepeat, withSequence, withSpring, withTiming,
 } from 'react-native-reanimated';
-import { HERO_LIMBS, BG_LIMBS, TentacleAnim, HeroGeo, BgGeo } from '../generated/tentaclePaths';
+import { HERO_LIMBS, BG_LIMBS, TentacleAnim } from '../generated/tentaclePaths';
+import { buildSpine, bandPath, edgePath, suckersPath, tipRadius } from './splashTentacle';
 import { IS_NATIVE_TV } from '../utils/tvDetect';
 import { isReducedMotion } from '../utils/reducedMotion';
 
@@ -61,99 +62,108 @@ const EASE = Easing.inOut(Easing.ease); // "ease-in-out" do CSS
 const POP_EASE_RN = RNEasing.bezier(0.16, 0.84, 0.34, 1); // burst + logo-in
 const RING_EASE_RN = RNEasing.bezier(0.18, 0.7, 0.3, 1);
 
-// ── Rig de 3 camadas + grow — mesmos keyframes do CSS, em withSequence ──────
-function useLimbRig(anim: TentacleAnim, growDurMs: number) {
+// ── Rig vivo ────────────────────────────────────────────────────────────────
+// A ESPINHA dobra a cada quadro (splashTentacle.ts): coil enrola/desenrola o
+// gancho e uma onda corre da base à ponta. Por cima, só transformações no
+// MESMO pivô (ax,ay): grow (entrada), sway lento e breathe (regra do rig).
+// Entrada: nasce enrolado (coil 1.4) e desenrola numa mola amortecida.
+// Saída (exit 0→1, junto do fade): volta a enrolar e recolhe pra âncora.
+const COIL_IN = 1.4;
+// ζ≈0.8: desenrola em ~1,2 s com um leve passar do ponto, sem chicote.
+const COIL_SPRING = { damping: 10, stiffness: 38, mass: 1 };
+// FireStick: espinha mais curta (menos pontos por quadro); desenho igual.
+const SPINE_N = IS_NATIVE_TV ? 26 : 48;
+
+const AP = Animated.createAnimatedComponent(Path);
+
+function useLimbRig(anim: TentacleAnim, growDurMs: number, clock: SharedValue<number>, exit: SharedValue<number>, hero: boolean) {
   const grow = useSharedValue(0.08);
   const growOp = useSharedValue(0);
-  const sway = useSharedValue(-anim.sway);  // sway-kf 0%: -sway
-  const sway2 = useSharedValue(anim.sway2); // sway2-kf 0%: +sway2
+  const coil = useSharedValue(COIL_IN);
+  const sway = useSharedValue(-anim.sway * 0.6);
   const breathe = useSharedValue(1);
 
   useEffect(() => {
     const d = anim.delay * 1000;
-    // grow-kf: scale .08→1 (segmento único) e opacity 0→1 aos 20%
     grow.value = withDelay(d, withTiming(1, { duration: growDurMs, easing: GROW_EASE }));
     growOp.value = withDelay(d, withTiming(1, { duration: growDurMs * 0.2, easing: GROW_EASE }));
-    // sway-kf: 0% -s · 45% .65s · 72% s · 100% -s (paradas assimétricas)
+    coil.value = withDelay(d, withSpring(1, COIL_SPRING));
+    // sway rígido menor que antes: o movimento "vivo" agora é a onda na espinha.
     sway.value = withDelay(anim.swayDelay * 1000, withRepeat(withSequence(
-      withTiming(anim.sway * 0.65, { duration: anim.swayDur * 450, easing: EASE }),
-      withTiming(anim.sway, { duration: anim.swayDur * 270, easing: EASE }),
-      withTiming(-anim.sway, { duration: anim.swayDur * 280, easing: EASE }),
+      withTiming(anim.sway * 0.6, { duration: anim.swayDur * 500, easing: EASE }),
+      withTiming(-anim.sway * 0.6, { duration: anim.swayDur * 500, easing: EASE }),
     ), -1, false));
-    // sway2-kf: 0% s2 · 38% -.7s2 · 64% -s2 · 85% .4s2 · 100% s2
-    sway2.value = withDelay(anim.sway2Delay * 1000, withRepeat(withSequence(
-      withTiming(-anim.sway2 * 0.7, { duration: anim.sway2Dur * 380, easing: EASE }),
-      withTiming(-anim.sway2, { duration: anim.sway2Dur * 260, easing: EASE }),
-      withTiming(anim.sway2 * 0.4, { duration: anim.sway2Dur * 210, easing: EASE }),
-      withTiming(anim.sway2, { duration: anim.sway2Dur * 150, easing: EASE }),
-    ), -1, false));
-    // breathe-kf: 1 ↔ 1+breathe
     breathe.value = withDelay(anim.breatheDelay * 1000, withRepeat(withSequence(
       withTiming(1 + anim.breathe, { duration: anim.breatheDur * 500, easing: EASE }),
       withTiming(1, { duration: anim.breatheDur * 500, easing: EASE }),
     ), -1, false));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // rotation/scale + origin do react-native-svg = pivô explícito (ax,ay) —
-  // o equivalente nativo do transform-box/transform-origin do CSS.
-  //
-  // O origin PRECISA vir junto em cada frame, e não só no JSX. O <G> do
-  // react-native-svg monta a matriz de transform a partir dos props que RECEBE
-  // na atualização (G.setNativeProps → extractTransform), sem consultar os que
-  // já estavam lá. Mandando só `scale`, o origin vira (0,0) e o membro passa a
-  // escalar a partir do canto do desenho em vez da própria âncora: ele entrava
-  // voando da lateral e só "acertava" a posição no fim do crescimento, quando
-  // scale=1 torna o pivô irrelevante. No retrato ficava gritante porque o
-  // desenho é girado 90°, então esse canto cai fora da tela, à esquerda.
+  const hiSide = anim.spiralDeg < 0 ? 1 : -1;
+  const waveW = (2 * Math.PI) / (anim.sway2Dur * 1.25);   // rad/s da onda
+  const curlW = (2 * Math.PI) / anim.swayDur;            // rad/s do "respiro" do gancho
+  const amp = anim.sway2 * 0.045;                         // ~0.10–0.14 rad na ponta
+  const geo = useDerivedValue(() => {
+    const t = clock.value / 1000;
+    const c = coil.value * (1 + 0.05 * Math.sin(t * curlW + anim.ph)) + 0.55 * exit.value;
+    const sp = buildSpine(anim, SPINE_N, c, t * waveW, amp);
+    if (!hero) {
+      return { fill: bandPath(sp, anim.baseW, -1, 1), rim: bandPath(sp, anim.baseW, hiSide * 0.10, hiSide * 0.72), edge: '', bright: '', suckers: '', tx: 0, ty: 0 };
+    }
+    const n = sp.x.length - 1;
+    return {
+      fill: bandPath(sp, anim.baseW, -1, 1),
+      edge: edgePath(sp, anim.baseW),
+      rim: bandPath(sp, anim.baseW, hiSide * 0.14, hiSide * 0.80),
+      bright: bandPath(sp, anim.baseW, hiSide * 0.52, hiSide * 0.74),
+      suckers: suckersPath(sp, anim.baseW, -hiSide),
+      tx: sp.x[n], ty: sp.y[n],
+    };
+  });
+
   const ox = anim.ax, oy = anim.ay;
-  const growProps = useAnimatedProps(() => ({ opacity: growOp.value, scale: grow.value, originX: ox, originY: oy } as any));
+  const growProps = useAnimatedProps(() => ({ opacity: growOp.value, scale: grow.value * (1 - 0.25 * exit.value), originX: ox, originY: oy } as any));
   const swayProps = useAnimatedProps(() => ({ rotation: sway.value, originX: ox, originY: oy } as any));
-  const sway2Props = useAnimatedProps(() => ({ rotation: sway2.value, originX: ox, originY: oy } as any));
   const breatheProps = useAnimatedProps(() => ({ scale: breathe.value, originX: ox, originY: oy } as any));
-  return { growProps, swayProps, sway2Props, breatheProps };
+  const fillP = useAnimatedProps(() => ({ d: geo.value.fill }));
+  const rimP = useAnimatedProps(() => ({ d: geo.value.rim }));
+  const edgeP = useAnimatedProps(() => ({ d: geo.value.edge }));
+  const brightP = useAnimatedProps(() => ({ d: geo.value.bright }));
+  const suckP = useAnimatedProps(() => ({ d: geo.value.suckers }));
+  const tipP = useAnimatedProps(() => ({ cx: geo.value.tx, cy: geo.value.ty }));
+  return { growProps, swayProps, breatheProps, fillP, rimP, edgeP, brightP, suckP, tipP };
 }
 
-const HeroLimb = memo(function HeroLimb({ anim, geo }: { anim: TentacleAnim; geo: HeroGeo }) {
-  const { growProps, swayProps, sway2Props, breatheProps } = useLimbRig(anim, 1700);
+type LimbProps = { anim: TentacleAnim; clock: SharedValue<number>; exit: SharedValue<number> };
+
+const HeroLimb = memo(function HeroLimb({ anim, clock, exit }: LimbProps) {
+  const r = useLimbRig(anim, 1700, clock, exit, true);
   const origin = `${anim.ax}, ${anim.ay}`;
   return (
-    <AG animatedProps={growProps} origin={origin}>
-      <AG animatedProps={swayProps} origin={origin}>
-        <AG animatedProps={sway2Props} origin={origin}>
-          <AG animatedProps={breatheProps} origin={origin}>
-            <Path d={geo.fill} fill={C.tentFill} />
-            <Path d={geo.edge} fill="none" stroke={C.tentLine} strokeWidth={4} strokeLinejoin="round" />
-            <Path d={geo.rim} fill={C.tentRim} opacity={0.3} />
-            <Path d={geo.bright} fill={C.tentBright} opacity={0.17} />
-            {geo.suckers.map((s, i) => (
-              <Ellipse
-                key={i} cx={s.cx} cy={s.cy} rx={s.rx} ry={s.ry}
-                fill={C.tentFill} stroke={C.tentLine} strokeWidth={2} opacity={0.9}
-                rotation={s.rot} origin={`${s.cx}, ${s.cy}`}
-              />
-            ))}
-            <Circle
-              cx={geo.tipCap.cx} cy={geo.tipCap.cy} r={geo.tipCap.r}
-              fill={C.tentFill} stroke={C.tentLine} strokeWidth={3.5}
-            />
-          </AG>
+    <AG animatedProps={r.growProps} origin={origin}>
+      <AG animatedProps={r.swayProps} origin={origin}>
+        <AG animatedProps={r.breatheProps} origin={origin}>
+          <AP animatedProps={r.fillP} fill={C.tentFill} />
+          <AP animatedProps={r.edgeP} fill="none" stroke={C.tentLine} strokeWidth={4} strokeLinejoin="round" />
+          <AP animatedProps={r.rimP} fill={C.tentRim} opacity={0.3} />
+          <AP animatedProps={r.brightP} fill={C.tentBright} opacity={0.17} />
+          <AP animatedProps={r.suckP} fill={C.tentFill} stroke={C.tentLine} strokeWidth={2} opacity={0.9} />
+          <ACircle animatedProps={r.tipP} r={tipRadius(anim.baseW)} fill={C.tentFill} stroke={C.tentLine} strokeWidth={3.5} />
         </AG>
       </AG>
     </AG>
   );
 });
 
-const BgLimb = memo(function BgLimb({ anim, geo }: { anim: TentacleAnim; geo: BgGeo }) {
-  const { growProps, swayProps, sway2Props, breatheProps } = useLimbRig(anim, 2100);
+const BgLimb = memo(function BgLimb({ anim, clock, exit }: LimbProps) {
+  const r = useLimbRig(anim, 2100, clock, exit, false);
   const origin = `${anim.ax}, ${anim.ay}`;
   return (
-    <AG animatedProps={growProps} origin={origin}>
-      <AG animatedProps={swayProps} origin={origin}>
-        <AG animatedProps={sway2Props} origin={origin}>
-          <AG animatedProps={breatheProps} origin={origin}>
-            <Path d={geo.fill} fill={C.tentBgFill} opacity={0.8} />
-            <Path d={geo.rim} fill={C.tentRim} opacity={0.22} />
-          </AG>
+    <AG animatedProps={r.growProps} origin={origin}>
+      <AG animatedProps={r.swayProps} origin={origin}>
+        <AG animatedProps={r.breatheProps} origin={origin}>
+          <AP animatedProps={r.fillP} fill={C.tentBgFill} opacity={0.8} />
+          <AP animatedProps={r.rimP} fill={C.tentRim} opacity={0.22} />
         </AG>
       </AG>
     </AG>
@@ -296,10 +306,14 @@ function FullAnimatedSplash({ ready, onFinish }: { ready: boolean; onFinish: () 
 
   // ── Saída (contrato do App.tsx: ready → espera mínima → fade .55s → onFinish)
   const rootOpacity = useRef(new RNAnimated.Value(1)).current;
+  const exit = useSharedValue(0);
+  const clock = useSharedValue(0);
+  useFrameCallback((f) => { clock.value = f.timeSinceFirstFrame; });
   useEffect(() => {
     if (!ready) return;
     const wait = Math.max(0, MIN_VISIBLE_MS - (Date.now() - mountTs.current));
     const t = setTimeout(() => {
+      exit.value = withTiming(1, { duration: 600, easing: Easing.in(Easing.cubic) });
       RNAnimated.timing(rootOpacity, { toValue: 0, duration: 550, useNativeDriver: true })
         .start(() => onFinish());
     }, wait);
@@ -490,9 +504,9 @@ function FullAnimatedSplash({ ready, onFinish }: { ready: boolean; onFinish: () 
         viewBox={`0 0 ${boxW} ${boxH}`} preserveAspectRatio="xMidYMid slice"
       >
         {BG_LIMBS.map((l) => limbWrap(l.name, l.anim.ax, l.anim.ay,
-          <BgLimb anim={l.anim} geo={l.geo} />))}
+          <BgLimb anim={l.anim} clock={clock} exit={exit} />))}
         {HERO_LIMBS.map((l) => limbWrap(l.name, l.anim.ax, l.anim.ay,
-          <HeroLimb anim={l.anim} geo={l.geo} />))}
+          <HeroLimb anim={l.anim} clock={clock} exit={exit} />))}
       </Svg>
 
       {/* Burst radial + anéis de energia */}

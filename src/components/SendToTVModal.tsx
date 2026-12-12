@@ -11,10 +11,11 @@
  * tela inteira. Nesses casos mostramos "atualize o app".
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Modal, ActivityIndicator, Pressable, Vibration, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, Pressable, Vibration, ScrollView } from 'react-native';
+import { SkModal, SkButton } from './sk';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import axios from 'axios';
-import { colors, fontSize, radius, spacing, shadow, fontFamily } from '../utils/theme';
+import { colors, fontSize, radius, spacing, fontFamily } from '../utils/theme';
 import { useAccentColors } from '../hooks/useAccentColors';
 import { useStore, IPTVSource } from '../store/useStore';
 import { useWatchProgress } from '../store/watchProgress';
@@ -149,12 +150,20 @@ export default function SendToTVModal({ visible, onClose }: { visible: boolean; 
   const CameraView = CameraModule?.CameraView;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={st.overlay}>
-        <View style={st.box}>
-          <View style={st.header}>
-            <Text style={st.title}>Enviar para uma TV</Text>
-          </View>
+    <SkModal
+      visible={visible}
+      onClose={onClose}
+      maxWidth={420}
+      title="Enviar para uma TV"
+      actions={
+        <SkButton
+          label={step === 'done' ? 'Concluir' : step === 'scan' || step === 'pick' ? 'Cancelar' : 'Fechar'}
+          variant={step === 'done' ? 'primary' : 'secondary'}
+          onPress={onClose}
+          style={{ flex: 1 }}
+        />
+      }
+    >
 
           {step === 'unsupported' && (
             <Text style={st.desc}>
@@ -271,37 +280,11 @@ export default function SendToTVModal({ visible, onClose }: { visible: boolean; 
             </View>
           )}
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={onClose}
-            style={({ pressed }) => [st.closeBtn, pressed && { opacity: 0.7 }]}
-          >
-            <Text style={st.closeText}>{step === 'done' ? 'Concluir' : step === 'scan' || step === 'pick' ? 'Cancelar' : 'Fechar'}</Text>
-          </Pressable>
-        </View>
-      </View>
-    </Modal>
+    </SkModal>
   );
 }
 
 const st = StyleSheet.create({
-  overlay: {
-    flex: 1, backgroundColor: colors.overlay,
-    alignItems: 'center', justifyContent: 'center', padding: spacing.xl,
-  },
-  box: {
-    ...shadow.floating,
-    width: '100%', maxWidth: 400,
-    backgroundColor: colors.bg1, borderRadius: radius.xl,
-    borderWidth: 1, borderColor: colors.border,
-    padding: spacing.xl,
-  },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: spacing.md },
-  headerIcon: {
-    width: 36, height: 36, borderRadius: 18,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  title: { fontSize: fontSize.lg, fontFamily: fontFamily.semiBold, color: colors.text1 },
   desc: { fontSize: fontSize.sm, color: colors.text2, lineHeight: 19, textAlign: 'center', marginBottom: spacing.md },
   extrasNote: { fontSize: fontSize.xs, color: colors.text3 },
   bold: { color: colors.text1, fontWeight: '600' },
@@ -342,10 +325,4 @@ const st = StyleSheet.create({
   },
   doneTitle: { fontSize: fontSize.lg, fontWeight: '700', color: colors.text1 },
 
-  closeBtn: {
-    marginTop: spacing.sm, height: 48, borderRadius: radius.md,
-    backgroundColor: colors.bg2, borderWidth: 1, borderColor: colors.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  closeText: { fontSize: fontSize.md, fontFamily: fontFamily.semiBold, color: colors.text1 },
 });

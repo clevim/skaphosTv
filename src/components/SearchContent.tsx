@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View, Text, StyleSheet, TextInput,
   ScrollView,
@@ -11,7 +11,7 @@ import { colors, spacing, fontSize, radius, fontFamily, UI_FONT_SCALE } from '..
 import { getSeriesBaseName, cleanGroupName } from '../utils/channelUtils';
 import { resolveChannelType, useStore } from '../store/useStore';
 import { SearchType, useSearchPending } from '../utils/search';
-import { IS_TV } from '../utils/tvDetect';
+import { IS_TV, IS_WEB } from '../utils/tvDetect';
 import { SkSectionHeader, SkDecodeText } from './sk';
 import { useAccentColors, withAlpha } from '../hooks/useAccentColors';
 
@@ -86,7 +86,7 @@ const TYPE_FILTERS: { key: SearchType; label: string }[] = [
   { key: 'all',    label: 'Tudo'    },
   { key: 'movies', label: 'Filmes'  },
   { key: 'series', label: 'Séries'  },
-  { key: 'live',   label: 'Ao Vivo' },
+  { key: 'live',   label: 'Ao vivo' },
 ];
 
 function ResultRow({ channel, onPress }: { channel: Channel; onPress: () => void }) {
@@ -144,6 +144,29 @@ const rowStyles = StyleSheet.create({
   name: { fontSize: 14, fontWeight: '600', color: colors.text1 },
   sub: { fontSize: 11, color: colors.text2, marginTop: 2 },
 });
+
+// Caixa de busca: digitando, a borda e a lupa acendem no acento (mesma
+// linguagem do SkField).
+function SearchBar({ query, onQueryChange, children }: { query: string; onQueryChange: (q: string) => void; children?: React.ReactNode }) {
+  const ac = useAccentColors();
+  const [focused, setFocused] = useState(false);
+  return (
+    <View style={[styles.searchBar, focused && { borderColor: ac.accent, backgroundColor: ac.accentSoft }]}>
+      <Ionicons name="search" size={20} color={focused ? ac.accent : colors.text3} />
+      <TextInput
+        style={styles.input}
+        placeholder="Buscar canais, filmes, séries..."
+        placeholderTextColor={colors.text3}
+        value={query}
+        onChangeText={onQueryChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        autoFocus
+      />
+      {children}
+    </View>
+  );
+}
 
 function BestMatch({ channel, onPress }: { channel: Channel; onPress: () => void }) {
   const ac = useAccentColors();
@@ -223,22 +246,13 @@ export default function SearchContent({
   return (
     <View style={{ flex: 1 }}>
       {/* Search bar */}
-      <View style={styles.searchBar}>
-        <Ionicons name="search" size={20} color={colors.text3} />
-        <TextInput
-          style={styles.input}
-          placeholder="Buscar canais, filmes, séries..."
-          placeholderTextColor={colors.text3}
-          value={query}
-          onChangeText={onQueryChange}
-          autoFocus
-        />
+      <SearchBar query={query} onQueryChange={onQueryChange}>
         {query.length > 0 && (
           <TVFocusable accessibilityLabel="Limpar busca" onPress={() => onQueryChange('')} hitSlop={14}>
             <Ionicons name="close-circle" size={20} color={colors.text3} />
           </TVFocusable>
         )}
-      </View>
+      </SearchBar>
 
       {/* Type filter chips */}
       <ScrollView
@@ -352,7 +366,8 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.border,
     paddingHorizontal: 16, paddingVertical: 12,
   },
-  input: { flex: 1, color: colors.text1, fontSize: fontSize.md },
+  // Web: sem o contorno amarelo do navegador; a caixa já marca o foco.
+  input: { flex: 1, color: colors.text1, fontSize: fontSize.md, ...(IS_WEB ? ({ outlineStyle: 'none' } as any) : null) },
   filterScroll: { flexGrow: 0, flexShrink: 0, marginBottom: 12 },
   filterRow: {
     flexDirection: 'row', gap: 8,

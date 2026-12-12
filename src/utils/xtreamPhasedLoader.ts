@@ -100,7 +100,7 @@ async function loadLive(
 
   return {
     phase: 'live',
-    label: 'Ao Vivo',
+    label: 'Ao vivo',
     channels,
     groups: Array.from(groupSet).sort(),
   };
@@ -206,7 +206,7 @@ export async function loadXtreamPhased(opts: XtreamPhasedOptions): Promise<void>
     label: string;
     fn: typeof loadLive;
   }> = [
-    { id: 'live',   label: 'Ao Vivo', fn: loadLive },
+    { id: 'live',   label: 'Ao vivo', fn: loadLive },
     { id: 'vod',    label: 'Filmes',  fn: loadVod },
     { id: 'series', label: 'Séries',  fn: loadSeries },
   ];

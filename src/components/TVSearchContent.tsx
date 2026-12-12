@@ -83,10 +83,10 @@ const TYPE_FILTERS: { key: SearchType; label: string }[] = [
   { key: 'all',    label: 'Tudo'    },
   { key: 'movies', label: 'Filmes'  },
   { key: 'series', label: 'Séries'  },
-  { key: 'live',   label: 'Ao Vivo' },
+  { key: 'live',   label: 'Ao vivo' },
 ];
 
-const SUGGESTIONS = ['Ao Vivo', 'Filmes', 'Séries', `Lançamentos ${LAUNCH_YEAR}`];
+const SUGGESTIONS = ['Ao vivo', 'Filmes', 'Séries', `Lançamentos ${LAUNCH_YEAR}`];
 
 // memo + onPress estável (recebe o canal): antes cada render do painel (a cada
 // tecla/foco de filtro) re-renderizava TODAS as linhas montadas, pois a arrow

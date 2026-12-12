@@ -4,7 +4,7 @@ import {
   ActivityIndicator, useWindowDimensions, Animated,
   BackHandler, DeviceEventEmitter, Platform,
 } from 'react-native';
-import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { useNavigation, useIsFocused, useRoute, RouteProp } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useStore, IPTVSource, resolveChannelType } from '../store/useStore';
@@ -15,7 +15,7 @@ import SearchContent from '../components/SearchContent';
 import TVFocusable from '../components/TVFocusable';
 import TopHeader from '../components/TopHeader';
 import BottomTabBar from '../components/BottomTabBar';
-import TVTopBar from '../components/TVTopBar';
+import TVSideRail, { RAIL_W } from '../components/TVSideRail';
 import { colors, spacing, fontSize, radius, fontFamily } from '../utils/theme';
 import { RootStackParamList, Channel } from '../types';
 import { loadSourceChannels } from '../utils/sourceLoader';
@@ -132,6 +132,8 @@ export default function HomeScreen() {
   const groups         = useStore(s => s.groups);
   const selectedGroup  = useStore(s => s.selectedGroup);
   const isLoading      = useStore(s => s.isLoading);
+  // Booleano: o rótulo muda a cada 3000 itens e re-renderizaria a Home inteira.
+  const bgLoad         = useStore(s => !!s.bgLoad);
   const loadError      = useStore(s => s.loadError);
   const sources        = useStore(s => s.sources);
   const favorites      = useStore(s => s.favorites);
@@ -243,7 +245,7 @@ export default function HomeScreen() {
         }
         return srcs.filter(s => {
           const have = counts.get(s.id) ?? 0;
-          if (have === 0) return true;                          // nada em cache
+          if (have === 0 || s.partial) return true;             // nada em cache / carga interrompida
           const expected = s.channelCount ?? 0;
           // Tolerância de 15%: o catálogo do servidor varia um pouco entre cargas.
           return expected > 0 && have < expected * 0.85;        // cache parcial (ex.: faltam séries)
@@ -363,6 +365,9 @@ export default function HomeScreen() {
           const data = await loadOneSource(src);
           if (data.channels.length === 0) return;
           await replaceSourceChannels(src.id, data.channels, data.groups);
+          // Recarga completa: encerra uma carga em fases interrompida (senão o boot
+          // veria `partial` e recarregaria a fonte de novo a cada abertura).
+          if (src.partial) useStore.getState().updateSource(src.id, { partial: false });
           anyLoaded = true;
         }),
       );
@@ -402,6 +407,9 @@ export default function HomeScreen() {
           const data = await loadOneSource(src);
           if (data.channels.length === 0) return;
           await replaceSourceChannels(src.id, data.channels, data.groups);
+          // Recarga completa: encerra uma carga em fases interrompida (senão o boot
+          // veria `partial` e recarregaria a fonte de novo a cada abertura).
+          if (src.partial) useStore.getState().updateSource(src.id, { partial: false });
           anyLoaded = true;
         }),
       );
@@ -569,7 +577,8 @@ export default function HomeScreen() {
     if (key === 'live' || key === 'movies' || key === 'series') {
       const state = useStore.getState();
       const count = state.channelIndex?.counts[key] ?? 0;
-      if (count === 0 && state.sources.length > 0 && !emptyReloadTriedRef.current.has(key)) {
+      // bgLoad: a fonte nova ainda está trazendo filmes/séries — recarregar duplicaria.
+      if (count === 0 && state.sources.length > 0 && !state.bgLoad && !emptyReloadTriedRef.current.has(key)) {
         emptyReloadTriedRef.current.add(key);
         loadSomeSources(state.sources);
       }
@@ -585,6 +594,15 @@ export default function HomeScreen() {
       setTimeout(() => setSwitching(false), 0);
     }, 60);
   }, [navigation]);
+
+  // Trilho da TV usado em outra tela: navigate('Home', { tab }) abre a aba aqui.
+  const route = useRoute<RouteProp<RootStackParamList, 'Home'>>();
+  const routeTab = route.params?.tab;
+  useEffect(() => {
+    if (!routeTab) return;
+    handleNavPress(routeTab);
+    navigation.setParams({ tab: undefined });
+  }, [routeTab]);
 
   // "Estou com sorte": abre uma mídia aleatória dentro do que está filtrado no momento
   // (categoria + subcategoria selecionada). Usa a mesma lista exibida no grid.
@@ -632,7 +650,7 @@ export default function HomeScreen() {
   const gridPadding = spacing.md;
   // Em TV o layout tem sidebar de 240px + 1px divisor — subtrair para não vazar
   const TV_SIDEBAR_W = 241;
-  const availableW = IS_TV ? width - TV_SIDEBAR_W : width;
+  const availableW = IS_TV ? width - TV_SIDEBAR_W - RAIL_W : width;
   // slot base: card + margens dos dois lados
   const SLOT_BASE = IS_TV ? 160 + CARD_MARGIN * 2 : 110 + CARD_MARGIN * 2;
   const numColumns = Math.max(1, Math.floor((availableW - gridPadding * 2) / SLOT_BASE));
@@ -918,11 +936,12 @@ export default function HomeScreen() {
       // Categoria vazia ENQUANTO as fontes recarregam: o conteúdo não sumiu, está
       // sendo rebuscado — mostra loading em vez do vazio (que induziria o usuário
       // a achar que não há nada).
-      if (refreshingSources && !isEmptyFavorites) {
+      const awaitingBg = bgLoad && !searchQuery && (navKey === 'movies' || navKey === 'series' || navKey === 'year');
+      if ((refreshingSources || awaitingBg) && !isEmptyFavorites) {
         return (
           <View style={styles.center}>
             <ActivityIndicator size="large" color={acc.accent2} />
-            <Text style={styles.loadingText}>Atualizando catálogo...</Text>
+            <Text style={styles.loadingText}>{bgLoad ? 'Carregando filmes e séries...' : 'Atualizando catálogo...'}</Text>
           </View>
         );
       }
@@ -1091,21 +1110,22 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.root}>
-      {/* Main content (full area on TV so hero can bleed behind top bar) */}
+      {/* TV: conteúdo começa depois do trilho lateral (absoluto, expande por cima) */}
       <View style={IS_TV ? styles.mainTV : styles.main}>
         {/* Mobile top header inside main */}
         {!IS_TV && (
           <TopHeader
             onSettingsPress={() => navigation.navigate('Settings')}
             onAddPress={() => navigation.navigate('Setup')}
+            onSearchPress={() => handleNavPress('search')}
+            onGuidePress={() => handleNavPress('epg')}
           />
         )}
         {renderContent()}
       </View>
 
-      {/* TV top bar — absolutely overlaid on top of content */}
       {IS_TV && (
-        <TVTopBar
+        <TVSideRail
           active={navKey}
           onNavPress={handleNavPress}
           onSettingsPress={() => navigation.navigate('Settings')}
@@ -1171,6 +1191,7 @@ const styles = StyleSheet.create({
     // de CSS, por isso só quebrava no web.
     // (overflow: 'hidden' removido — bloqueia o FocusFinder do Android TV)
     minHeight: 0,
+    marginLeft: RAIL_W,
   },
 
   // Section header for list views

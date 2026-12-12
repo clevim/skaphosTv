@@ -23,6 +23,7 @@ import { IS_TV, IS_WEB, IS_NATIVE_TV } from '../utils/tvDetect';
 import { setPipEnabled, setPipPlaying } from '../utils/pip';
 import { useMiniPlayer } from '../store/miniPlayer';
 import { useAccentColors } from '../hooks/useAccentColors';
+import { useNowNext } from '../store/epgStore';
 
 // Teclas do controle FireTV / Android TV
 const KEY = {
@@ -41,7 +42,16 @@ const KEY = {
   PAGE_DOWN:        93,
   CHANNEL_UP:       166,
   CHANNEL_DOWN:     167,
+  DIGIT_0:          7,   // KEYCODE_0..KEYCODE_9 = 7..16
+  DIGIT_9:          16,
 };
+
+/** Agora/A seguir no HUD de zap — só lê o guia em memória (ver useNowNext). */
+function ZapNow({ channelId }: { channelId?: string }) {
+  const { now } = useNowNext(channelId, true);
+  if (!now) return null;
+  return <Text style={styles.zapNow} numberOfLines={1}>Agora: {now.title}</Text>;
+}
 
 type PlayerRoute = RouteProp<RootStackParamList, 'Player'>;
 
@@ -147,9 +157,10 @@ export default function PlayerScreen() {
 
   // ── Zapping CH+/CH− (↑/↓, PageUp/Down, CH+/CH− do controle) ─────────────────
   // Só em lista de canais ao vivo. O HUD atualiza a cada tecla; a troca real é
-  // debounced (450 ms) para zapping rápido não abrir N streams. Sem OSD: assim ↑↓
+  // debounced (300 ms) para zapping rápido não abrir N streams. Sem OSD: assim ↑↓
   // seguintes continuam zapeando (com OSD aberto, ↑↓ movem o foco dos botões).
-  const [zapHud, setZapHud] = useState<{ name: string; num: number; total: number } | null>(null);
+  const [zapHud, setZapHud] = useState<{ name: string; num: number | string; total: number; id?: string } | null>(null);
+  const zapDigitsRef = useRef('');
   const zapIdxRef = useRef<number | null>(null);
   const zapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const zapHudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -170,14 +181,35 @@ export default function PlayerScreen() {
     const base = zapIdxRef.current ?? Math.max(0, zapCurRef.current);
     const idx = (base + delta + list.length) % list.length; // dá a volta nas pontas
     zapIdxRef.current = idx;
-    setZapHud({ name: list[idx].name, num: idx + 1, total: list.length });
+    zapDigitsRef.current = '';
+    setZapHud({ name: list[idx].name, num: idx + 1, total: list.length, id: list[idx].id });
     if (zapHudTimerRef.current) clearTimeout(zapHudTimerRef.current);
     zapHudTimerRef.current = setTimeout(() => setZapHud(null), 2500);
     if (zapTimerRef.current) clearTimeout(zapTimerRef.current);
     zapTimerRef.current = setTimeout(() => {
       zapIdxRef.current = null;
       playChannelRef.current(list[idx], true);
-    }, 450);
+    }, 300);
+  }, []);
+
+  // Zap por número (teclas 0–9): acumula até 4 dígitos; 1,5 s sem tecla nova troca.
+  const zapDigit = useCallback((d: number) => {
+    const list = zapListRef.current;
+    if (list.length < 2) return;
+    const digits = (zapDigitsRef.current + d).slice(-4);
+    zapDigitsRef.current = digits;
+    const n = parseInt(digits, 10);
+    const target = n >= 1 && n <= list.length ? list[n - 1] : undefined;
+    setZapHud({ name: target?.name ?? 'Canal inexistente', num: digits, total: list.length, id: target?.id });
+    if (zapHudTimerRef.current) clearTimeout(zapHudTimerRef.current);
+    zapHudTimerRef.current = setTimeout(() => setZapHud(null), 3000);
+    if (zapTimerRef.current) clearTimeout(zapTimerRef.current);
+    zapTimerRef.current = setTimeout(() => {
+      zapDigitsRef.current = '';
+      zapIdxRef.current = null;
+      // Número do canal que já está tocando: não reinicia o stream.
+      if (target && n - 1 !== zapCurRef.current) playChannelRef.current(target, true);
+    }, 1500);
   }, []);
 
   // Botão "próximo episódio" — só com playlist de série e havendo um próximo.
@@ -366,6 +398,7 @@ export default function PlayerScreen() {
     if (canZapRef.current && !showSidebarRef.current) {
       if (code === KEY.CHANNEL_UP || code === KEY.PAGE_UP)     { zap(1);  return; }
       if (code === KEY.CHANNEL_DOWN || code === KEY.PAGE_DOWN) { zap(-1); return; }
+      if (code >= KEY.DIGIT_0 && code <= KEY.DIGIT_9)          { zapDigit(code - KEY.DIGIT_0); return; }
     }
 
     const isMediaSeek = code === KEY.MEDIA_FAST_FWD || code === KEY.MEDIA_REWIND;
@@ -425,7 +458,7 @@ export default function PlayerScreen() {
         else navigation.goBack();
         break;
     }
-  }, [seekBy, togglePlay, setVolume, setShowSidebar, showOSDTemporarily, navigation, zap]);
+  }, [seekBy, togglePlay, setVolume, setShowSidebar, showOSDTemporarily, navigation, zap, zapDigit]);
 
   // Android (TV): a prop onKeyDown da <View> NÃO é suportada em RN puro. As teclas do
   // controle chegam via evento nativo 'SkaphosKeyDown' (MainActivity.dispatchKeyEvent →
@@ -469,6 +502,10 @@ export default function PlayerScreen() {
           break;
         case 'PageUp':   if (canZapRef.current) { ev.preventDefault(); zap(1); }  break;
         case 'PageDown': if (canZapRef.current) { ev.preventDefault(); zap(-1); } break;
+        case '0': case '1': case '2': case '3': case '4':
+        case '5': case '6': case '7': case '8': case '9':
+          if (canZapRef.current && !showSidebar) { ev.preventDefault(); zapDigit(+ev.key); }
+          break;
         case ' ':
           if (buttonFocused()) return;
           ev.preventDefault(); togglePlay();
@@ -488,7 +525,7 @@ export default function PlayerScreen() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [seekBy, togglePlay, setVolume, setIsMuted, showOSDTemporarily, setShowSidebar,
-      showSubtitleSheet, showAudioSheet, showSleepSheet, showSidebar, navigation, zap]);
+      showSubtitleSheet, showAudioSheet, showSleepSheet, showSidebar, navigation, zap, zapDigit]);
 
   // Web: mover o mouse reexibe o OSD (como nos players de navegador). Throttle leve —
   // cada chamada re-arma timer + animação, não precisa rodar a cada pixel.
@@ -630,7 +667,10 @@ export default function PlayerScreen() {
         {zapHud && !showOSD && !inPip && (
           <View style={styles.zapHud} pointerEvents="none">
             <Text style={[styles.zapNum, { color: acc.accent2 }]}>{zapHud.num}</Text>
-            <Text style={styles.zapName} numberOfLines={1}>{zapHud.name}</Text>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={styles.zapName} numberOfLines={1}>{zapHud.name}</Text>
+              <ZapNow channelId={zapHud.id} />
+            </View>
             <Text style={styles.zapTotal}>de {zapHud.total}</Text>
           </View>
         )}
@@ -751,6 +791,7 @@ const styles = StyleSheet.create({
   },
   zapNum: { color: colors.accent2, fontSize: IS_TV ? fontSize.xl : fontSize.lg, fontFamily: fontFamily.bold, fontVariant: ['tabular-nums'] },
   zapName: { color: colors.text1, fontSize: IS_TV ? fontSize.xl : fontSize.lg, fontFamily: fontFamily.semiBold, flexShrink: 1 },
+  zapNow: { color: colors.text2, fontSize: fontSize.sm, fontFamily: fontFamily.medium, marginTop: 2 },
   zapTotal: { color: colors.text2, fontSize: fontSize.sm, fontFamily: fontFamily.medium, fontVariant: ['tabular-nums'] },
   speedIndicator: {
     position: 'absolute',

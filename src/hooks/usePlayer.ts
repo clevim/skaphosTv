@@ -27,6 +27,9 @@ const OSD_TIMEOUT = IS_NATIVE_TV ? 6000 : IS_WEB ? 3000 : 4000;
 
 export const MAX_RETRIES = 5;
 export const RETRY_DELAYS = [2000, 4000, 8000, 15000, 30000];
+const STALL_MS = 15000;
+const FIRST_LOAD_STALL_MS = 40000;
+const MAX_STALLS = 3;
 
 export function usePlayer(
   initialChannel: Channel,
@@ -321,7 +324,9 @@ export function usePlayer(
       }
       return;
     }
-    const delay = RETRY_DELAYS[attempt] ?? 30000;
+    // Jitter ±20%: vários aparelhos caindo juntos (painel reiniciou) não voltam
+    // todos no mesmo segundo.
+    const delay = Math.round((RETRY_DELAYS[attempt] ?? 30000) * (0.8 + Math.random() * 0.4));
     let remaining = Math.ceil(delay / 1000);
     setRetryingIn(remaining);
     if (retryCountdown.current) clearInterval(retryCountdown.current);
@@ -342,12 +347,35 @@ export function usePlayer(
 
   const manualRetry = useCallback(() => {
     clearAllTimers();
+    stallCountRef.current = 0;
     setRetryCount(0);
     setRetryingIn(null);
     setIsBuffering(true);
     setError(null);
     setVideoKey(k => k + 1);
   }, []);
+
+  // ── Vigia de buffering ──────────────────────────────────────────────────────
+  // Feed ao vivo que para de mandar dados sem erro deixava o spinner girando para
+  // sempre (onError nunca vinha). STALL_MS preso no buffer → remonta o Video.
+  // Depois de MAX_STALLS remontagens no mesmo canal, cai no fluxo de erro/backoff.
+  const stallCountRef = useRef(0);
+  useEffect(() => {
+    if (!isBuffering || paused || error || !channelIsLive(playingChannel)) return;
+    const t = setTimeout(() => {
+      if (++stallCountRef.current > MAX_STALLS) {
+        stallCountRef.current = 0;
+        setIsBuffering(false);
+        setError('O canal parou de enviar vídeo.');
+        scheduleRetry(retryCount);
+        return;
+      }
+      setVideoKey(k => k + 1);
+      // Primeira conexão (antes do onLoad) ganha mais folga: painel lento pode levar
+      // 20 s+ para o 1º quadro, e remontar reiniciaria a conexão do zero.
+    }, isFirstLoadRef.current ? FIRST_LOAD_STALL_MS : STALL_MS);
+    return () => clearTimeout(t);
+  }, [isBuffering, paused, error, videoKey, playingChannel, retryCount, scheduleRetry]);
 
   // Canal anterior (recall): último canal diferente do atual.
   const prevChannelRef = useRef<Channel | null>(null);
@@ -358,6 +386,7 @@ export function usePlayer(
     clearAllTimers();
     setAudioReady(false);
     liveHiccupUsedRef.current = false;
+    stallCountRef.current = 0;
     setSourceType(undefined);
     durationRef.current = 0;
     if (playingChannelRef.current.id !== ch.id) prevChannelRef.current = playingChannelRef.current;
@@ -417,6 +446,8 @@ export function usePlayer(
     setError(null);
     if (retryCount > 0) setRetryCount(0);
     liveHiccupUsedRef.current = false; // voltou a tocar → nova cota de reconexão silenciosa
+    // stallCountRef NÃO zera aqui: um ao vivo que carrega o manifesto e trava
+    // remontaria a cada 15 s pra sempre. Zera só após tocar de verdade (onProgress).
 
     // Seek pendente (após troca de faixa de áudio) — registra ANTES de limpar o ref
     const hadPendingSeek = pendingSeekRef.current !== null;
@@ -497,6 +528,7 @@ export function usePlayer(
   const onProgress = useCallback((data: any) => {
     const t = data.currentTime ?? 0;
     positionRef.current = t;
+    if (stallCountRef.current && t > 20) stallCountRef.current = 0; // tocou 20 s seguidos
     if (data.seekableDuration) seekDurRef.current = data.seekableDuration;
     // Salva o progresso local a cada ~30s (independente do OSD) — alimenta o
     // "continuar assistindo" e os badges. Ignorado para ao vivo (sem duração).

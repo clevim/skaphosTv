@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, Pressable } from 'react-native';
+import SheetPanel from './SheetPanel';
 import TVFocusable, { TVFocusableHandle } from './TVFocusable';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { sheet } from './playerSheetStyles';
@@ -44,7 +45,7 @@ export default function AudioTrackSheet({ visible, tracks, selectedIndex, onSele
         {...({ focusable: false } as any)}
       />
 
-      <View style={sheet.panel}>
+      <SheetPanel style={sheet.panel}>
         <Text style={sheet.title}>Áudio</Text>
 
         <FlatList
@@ -91,7 +92,7 @@ export default function AudioTrackSheet({ visible, tracks, selectedIndex, onSele
             <Text style={sheet.closeText}>Fechar</Text>
           </TVFocusable>
         </View>
-      </View>
+      </SheetPanel>
     </View>
   );
 }

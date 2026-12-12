@@ -3,6 +3,7 @@ import {
   View, Text, StyleSheet, FlatList, Pressable,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import SheetPanel from './SheetPanel';
 import TVFocusable, { TVFocusableHandle } from './TVFocusable';
 import { colors, radius, fontFamily, shadow } from '../utils/theme';
 import { useAccentColors } from '../hooks/useAccentColors';
@@ -147,7 +148,7 @@ export default function JellyfinTrackSheet({ visible, channelUrl, onConfirm, onC
         {...({ focusable: false } as any)}
       />
 
-      <View style={styles.sheet}>
+      <SheetPanel from="scale" style={styles.sheet}>
         <View style={styles.header}><Text style={styles.headerTitle}>Áudio e legendas</Text></View>
 
         {hasSubtitles && !loading && (
@@ -306,7 +307,7 @@ export default function JellyfinTrackSheet({ visible, channelUrl, onConfirm, onC
             <Text style={styles.playText}>Assistir</Text>
           </TVFocusable>
         </View>
-      </View>
+      </SheetPanel>
     </View>
   );
 }

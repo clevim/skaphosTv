@@ -55,7 +55,8 @@ export function useTVFocusMemory() {
   // de subir (ex.: "Assistir" do Detalhe, play do Player) chegava antes do cleanup
   // desta e virava a lembrança dela — ao voltar, a restauração chamava um focável
   // já desmontado e o D-pad caía em qualquer lugar.
-  const routeKey = useContext(NavigationRouteContext)?.key;
+  const route = useContext(NavigationRouteContext);
+  const routeKey = route?.key;
 
   useEffect(() => {
     if (!IS_TV || !isFocused) return;
@@ -64,6 +65,11 @@ export function useTVFocusMemory() {
     const unsub = subscribe((fn, key) => { if (!key || key === routeKey) saved.current = fn; });
     // Reassumiu: devolve o foco. afterInteractions espera a transição de volta
     // assentar (pedir foco no meio da animação não sobrevive ao fim dela).
+    // Voltou pedindo outra aba (trilho da TV em outra tela → navigate('Home', { tab })):
+    // o card lembrado vai sumir na troca de aba; devolver o foco a ele o jogaria
+    // no primeiro focável da janela (o trilho). Esquece e deixa a aba nova decidir.
+    const pendingTab = (route?.params as { tab?: string } | undefined)?.tab;
+    if (pendingTab) saved.current = null;
     const restore = saved.current;
     const cancel = restore ? afterInteractions(restore) : undefined;
     return () => { unsub(); cancel?.(); };

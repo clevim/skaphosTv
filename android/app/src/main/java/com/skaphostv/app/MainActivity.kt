@@ -99,7 +99,10 @@ class MainActivity : ReactActivity() {
         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
         KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND,
         KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
-        KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MENU -> {
+        KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MENU,
+        // Zapping no player: CH+/CH−, PageUp/Down e números (0–9) do controle.
+        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
+        KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> {
           if (event.repeatCount == 0) {
             emitKeyEvent(event.keyCode)
           } else {
@@ -111,6 +114,11 @@ class MainActivity : ReactActivity() {
           }
         }
       }
+    }
+    // Números: só o primeiro aperto (segurar "1" não pode virar "1111").
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+        event.keyCode >= KeyEvent.KEYCODE_0 && event.keyCode <= KeyEvent.KEYCODE_9) {
+      emitKeyEvent(event.keyCode)
     }
     return super.dispatchKeyEvent(event)
   }

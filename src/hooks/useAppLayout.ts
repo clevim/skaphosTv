@@ -1,6 +1,9 @@
 import { useWindowDimensions } from 'react-native';
+import { IS_TV } from '../utils/tvDetect';
+import { spacing } from '../utils/theme';
 
-const TOPBAR_H = 57;
+// TV: sem barra no topo (trilho lateral), só a margem segura do catálogo.
+const TOPBAR_H = IS_TV ? spacing.xl : 57;
 const SIDEBAR_NAV_H = 310;
 const SIDEBAR_BOTTOM_H = 95;
 

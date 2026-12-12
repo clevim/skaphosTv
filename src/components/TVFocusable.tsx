@@ -17,17 +17,23 @@ import {
   findNodeHandle,
 } from 'react-native';
 import { IS_TV, IS_WEB, IS_NATIVE_TV } from '../utils/tvDetect';
-import { shadow, colors } from '../utils/theme';
+import { shadow } from '../utils/theme';
 import { useReducedMotion } from '../utils/reducedMotion';
 import { reportTVFocus, claimTVFocus, releaseTVFocus } from '../utils/tvFocusMemory';
 import { addFocusListener, watchView } from '../../modules/tv-focus';
 
 const FOCUS_SCALE = IS_TV ? 1.05 : 1;
-// Anel "com respiro" (estilo Google TV): branco, fino, afastado do elemento.
-// Neutro de propósito — o acento do tema fica pro estado ATIVO, não pro foco.
+// Foco neutro de propósito — o acento do tema fica pro estado ATIVO, não pro foco.
+// Cards (com zoom e altos — pôster/canal): anel "com respiro" (afastado do pôster, estilo Google TV).
+// Botões/linhas (baixos ou sem zoom): contorno fino POR DENTRO + fundo clareado — o anel
+// grosso afastado pesava demais em modal e barra de ações.
 const RING_W   = 2;
 const RING_GAP = 3;
 const RING_OUT = RING_W + RING_GAP;
+const INNER_W  = 1.5;
+const INNER_C  = 'rgba(255,255,255,0.62)';
+// Acima disto é card; abaixo, botão/pill/linha (inclusive os que dão zoom).
+const CARD_MIN_H = 72;
 // Sem zoom (botões/linhas): clareia o fundo em vez de tingir com o tema.
 const FOCUS_LIFT = 'rgba(255,255,255,0.10)';
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -112,6 +118,8 @@ const TVFocusable = React.forwardRef<TVFocusableHandle, TVFocusableProps>(functi
 
   const targetScale = focusScale ?? FOCUS_SCALE;
   const zooming     = targetScale > 1;
+  // Altura medida num ref (sem re-render): só lida quando o foco muda.
+  const heightRef   = useRef(0);
 
   const reducedMotion = useReducedMotion();
   const scaleAnim = useRef(new Animated.Value(1)).current;
@@ -245,6 +253,7 @@ const TVFocusable = React.forwardRef<TVFocusableHandle, TVFocusableProps>(functi
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       hitSlop={hitSlop}
+      onLayout={IS_TV ? (e) => { heightRef.current = e.nativeEvent.layout.height; } : undefined}
       {...({
         focusable:           !disabled,
         hasTVPreferredFocus: hasTVPreferredFocus && !disabled,
@@ -255,18 +264,28 @@ const TVFocusable = React.forwardRef<TVFocusableHandle, TVFocusableProps>(functi
       } as any)}
     >
       {children}
-      {/* Anel com respiro: fora do elemento (RING_GAP de folga), acompanha o raio. */}
-      {IS_TV && (isFocused || hovered) && (
+      {IS_TV && (isFocused || hovered) && (zooming && heightRef.current > CARD_MIN_H ? (
+        // Anel com respiro: fora do card (RING_GAP de folga), acompanha o raio.
         <View
           pointerEvents="none"
           style={{
             position: 'absolute', top: -RING_OUT, left: -RING_OUT, right: -RING_OUT, bottom: -RING_OUT,
             borderRadius: borderRadius + RING_OUT, borderWidth: RING_W,
             // Hover (web) = anel a meia força; foco = anel cheio.
-            borderColor: isFocused ? colors.text1 : 'rgba(255,255,255,0.45)',
+            borderColor: isFocused ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.4)',
           }}
         />
-      )}
+      ) : (
+        // Contorno interno: some no próprio botão, sem moldura em volta.
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+            borderRadius, borderWidth: INNER_W,
+            borderColor: isFocused ? INNER_C : 'rgba(255,255,255,0.22)',
+          }}
+        />
+      ))}
     </AnimatedPressable>
   );
 });

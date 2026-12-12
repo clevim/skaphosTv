@@ -18,16 +18,20 @@ const _uiModeRaw   = (Platform.constants as any)?.uiMode ?? 0;
 const _uiModeType  = typeof _uiModeRaw === 'number' ? (_uiModeRaw & 0x0f) : 0;
 const _isAndroidTV = _uiModeType === 4 || _uiModeRaw === 'tv'; // UI_MODE_TYPE_TELEVISION
 
-// No navegador usamos o layout de TV (TVTopBar + navegação por foco): o webapp
-// serve pra prever a experiência do FireStick, e o teclado já age como D-pad.
-// O módulo nativo de foco (tv-focus) é no-op no web, então isto é seguro.
+// No navegador usamos o layout de TV (trilho lateral + navegação por foco): o
+// webapp serve pra prever a experiência do FireStick, e o teclado já age como
+// D-pad. O módulo nativo de foco (tv-focus) é no-op no web, então isto é seguro.
+// Exceção: janela estreita (celular no navegador) usa o layout de smartphone.
+// ponytail: lido uma vez no boot (IS_TV alimenta StyleSheets de módulo); girar
+// ou redimensionar a janela depois não troca o layout — recarregar troca.
 export const IS_WEB = Platform.OS === 'web';
+const _webNarrow = IS_WEB && typeof window !== 'undefined' && window.innerWidth < 768;
 
 /** TV física (Android TV / FireTV) — exclui o web, que só emula o layout de TV. */
 export const IS_NATIVE_TV = Platform.isTV || _isAndroidTV;
 
-/** Layout de TV (top bar + D-pad): TVs físicas e web. */
-export const IS_TV = IS_NATIVE_TV || IS_WEB;
+/** Layout de TV (trilho lateral + D-pad): TVs físicas e web em janela larga. */
+export const IS_TV = IS_NATIVE_TV || (IS_WEB && !_webNarrow);
 
 /** Layout de smartphone (bottom tab bar, toque): tudo que não usa layout de TV. */
 export const IS_MOBILE = !IS_TV;
