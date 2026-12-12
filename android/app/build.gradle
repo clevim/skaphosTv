@@ -114,8 +114,8 @@ android {
         applicationId 'com.skaphostv.app'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11201
-        versionName "1.12.1"
+        versionCode 11202
+        versionName "1.12.2"
 
         // Só ARM no APK. `reactNativeArchitectures` (gradle.properties) limita
         // apenas o que o React Native COMPILA — os AARs de terceiros já vêm com
