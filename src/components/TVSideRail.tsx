@@ -245,7 +245,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: 'rgba(167,139,250,0.25)', backgroundColor: colors.bg0,
   },
   logoImg: { width: 46, height: 46, marginTop: -7, marginLeft: -7 },
-  logoText: { fontSize: 15, fontFamily: fontFamily.semiBold, color: colors.text1, letterSpacing: 1.5, textTransform: 'uppercase' },
+  logoText: { fontSize: 16, fontFamily: fontFamily.brand, color: colors.text1, letterSpacing: 1.5, textTransform: 'uppercase' },
 
   // Folga lateral: o anel de foco desenha fora do item e o ScrollView o cortava.
   scroll: { flex: 1, minHeight: 0, marginHorizontal: -4 },

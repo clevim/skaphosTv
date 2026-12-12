@@ -101,6 +101,7 @@ export default function PlayerSidebar({
 const styles = StyleSheet.create({
   sidebar: {
     width: 280,
+    maxWidth: '100%',
     backgroundColor: colors.bg1,
     borderLeftWidth: 1,
     borderLeftColor: colors.border,

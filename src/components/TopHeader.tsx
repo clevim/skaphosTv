@@ -4,7 +4,7 @@ import { View, Text, StyleSheet, Image } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import TVFocusable from './TVFocusable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, radius } from '../utils/theme';
+import { colors, radius, fontFamily } from '../utils/theme';
 import { useAccentColors } from '../hooks/useAccentColors';
 import { useStore } from '../store/useStore';
 
@@ -98,8 +98,8 @@ const styles = StyleSheet.create({
   logoImg: { width: 42, height: 42, marginTop: -7, marginLeft: -7 },
 
   logoText: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 13,
+    fontFamily: fontFamily.brand,
     color: colors.text1,
     letterSpacing: 2,
   },

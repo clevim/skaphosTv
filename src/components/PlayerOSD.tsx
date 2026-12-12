@@ -1,4 +1,5 @@
 // PlayerOSD.tsx — matches MobilePlayer / TVLive design exactly
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useRef, useState, useEffect } from 'react';
 import {
   View, Text, StyleSheet, Animated,
@@ -253,6 +254,14 @@ export default function PlayerOSD({
     })
   ).current;
 
+  // Celular: margens = área segura real (notch/barras) + folga pequena. As fixas
+  // (54 em cima, 56 embaixo) espremiam a OSD no meio da tela em paisagem.
+  const ins = useSafeAreaInsets();
+  const edge = IS_TV ? null : {
+    top: { paddingTop: Math.max(ins.top, 10) + 6, paddingLeft: Math.max(ins.left, 16), paddingRight: Math.max(ins.right, 16) },
+    bottom: { paddingBottom: Math.max(ins.bottom, 8) + 10, paddingLeft: Math.max(ins.left, 18), paddingRight: Math.max(ins.right, 18) },
+  };
+
   return (
     <Animated.View style={[styles.osd, { opacity: osdAnim }]}>
       {/* Scrims (WCAG AA): gradiente abissal atrás do topo e da base para o texto
@@ -262,7 +271,7 @@ export default function PlayerOSD({
 
       {/* Top bar — back + title + actions. Some no modo scrubbing (foco na barra),
           mas continua montado/focável para o foco poder voltar ao sair da barra. */}
-      <View style={[styles.osdTop, scrubMode && styles.scrubHidden]} {...hoverProps}>
+      <View style={[styles.osdTop, edge?.top, scrubMode && styles.scrubHidden]} {...hoverProps}>
         {/* TV física: sem "voltar" na tela — o controle tem a tecla, e um botão a
             mais no topo era onde o foco caía quando um focável sumia (OK fechava o player). */}
         {IS_NATIVE_TV ? <View /> : (
@@ -399,7 +408,7 @@ export default function PlayerOSD({
 
       {/* Base: título + agora/a seguir alinhados à esquerda, logo acima da barra
           (padrão de player de streaming — o olho já está embaixo, onde está o tempo). */}
-      <View style={styles.osdBottom} {...hoverProps}>
+      <View style={[styles.osdBottom, edge?.bottom]} {...hoverProps}>
         <View style={styles.titleBlock} pointerEvents="none">
           <Text style={styles.titleName} numberOfLines={1}>{displayTitle(channel)}</Text>
           <NowNextLine channel={channel} isLive={isLive} />

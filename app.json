@@ -7,7 +7,7 @@
       "android",
       "web"
     ],
-    "version": "1.11.0",
+    "version": "1.12.0",
     "orientation": "default",
     "updates": {
       "url": "https://u.expo.dev/311cabc0-dbe5-4e90-bab4-5f821106e362",
@@ -15,7 +15,7 @@
       "checkAutomatically": "ON_LOAD",
       "fallbackToCacheTimeout": 0
     },
-    "runtimeVersion": "native-3",
+    "runtimeVersion": "native-4",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "splash": {
@@ -33,10 +33,10 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0a0810"
+        "backgroundColor": "#0a0714"
       },
       "package": "com.skaphostv.app",
-      "versionCode": 11100,
+      "versionCode": 11200,
       "permissions": [
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",

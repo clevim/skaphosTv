@@ -231,8 +231,8 @@ export async function buildChannelIndex(channels: Channel[], sources: IPTVSource
     movieGroups,
     seriesGroups,
     episodeCountMap,
-    yearMovies: yearMoviesArr,
-    yearSeries,
+    yearMovies: organizeYear(yearMoviesArr, true),
+    yearSeries: organizeYear(yearSeries, false),
     recentlyAdded,
     topGenres,
     genreMap,
@@ -240,7 +240,7 @@ export async function buildChannelIndex(channels: Channel[], sources: IPTVSource
       live:   live.length,
       movies: movies.length,
       series: series.length,
-      year:   yearMoviesArr.length + yearSeries.length,
+      year:   new Set(yearMoviesArr.map(c => c.name.trim().toLowerCase())).size + yearSeries.length,
     },
   };
 }
@@ -257,6 +257,19 @@ export async function buildChannelIndex(channels: Channel[], sources: IPTVSource
  * NUNCA muta os parciais: em colisão de chave (grupo presente em 2 fontes),
  * concat cria um array novo.
  */
+/**
+ * Aba do ano: mais novos primeiro (data de lançamento, depois data de entrada no
+ * catálogo) e sem repetir o mesmo filme vindo de duas fontes (IPTV + Jellyfin).
+ */
+function organizeYear(list: Channel[], dedupe: boolean): Channel[] {
+  const out = dedupe ? (() => {
+    const seen = new Set<string>();
+    return list.filter(c => { const k = c.name.trim().toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  })() : list.slice();
+  return out.sort((a, b) =>
+    (b.releaseDate ?? '').localeCompare(a.releaseDate ?? '') || (b.addedAt ?? 0) - (a.addedAt ?? 0));
+}
+
 export function mergeChannelIndexes(parts: ChannelIndex[]): ChannelIndex {
   if (parts.length === 0) return EMPTY_INDEX;
   if (parts.length === 1) return parts[0];
@@ -330,7 +343,8 @@ export function mergeChannelIndexes(parts: ChannelIndex[]): ChannelIndex {
     movieGroups:  Array.from(movieGroupsSet),
     seriesGroups: Array.from(seriesGroupsSet),
     episodeCountMap,
-    yearMovies, yearSeries,
+    yearMovies: organizeYear(yearMovies, true),
+    yearSeries: organizeYear(yearSeries, false),
     // Cada parcial já veio ordenado e cortado; refunde e corta de novo para o
     // global respeitar o mesmo teto entre várias fontes.
     recentlyAdded: recentAll

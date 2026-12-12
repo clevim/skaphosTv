@@ -6,6 +6,7 @@ export const GEIST_FONTS = {
   'Geist-Medium':   require('../../assets/fonts/Geist-Medium.ttf'),
   'Geist-SemiBold': require('../../assets/fonts/Geist-SemiBold.ttf'),
   'Geist-Bold':     require('../../assets/fonts/Geist-Bold.ttf'),
+  'Jost-SemiBold':  require('../../assets/fonts/Jost-SemiBold.ttf'),
 } as const;
 
 export function useGeistFonts() {

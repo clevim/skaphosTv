@@ -304,7 +304,6 @@ export function SkModal({
           { scale: a.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
         ],
   };
-  const Body = scroll ? ScrollView : View;
   return (
     // Fechando: ignora toques e Voltar (evita duplo disparo durante os 140 ms).
     <Modal visible transparent animationType="none" onRequestClose={visible ? onClose : () => {}} statusBarTranslucent>
@@ -318,9 +317,16 @@ export function SkModal({
           {!!title && <Text style={md.title}>{title}</Text>}
           {!!subtitle && <Text style={md.subtitle}>{subtitle}</Text>}
           {children != null && (
-            <Body style={scroll ? md.scroll : undefined} contentContainerStyle={scroll ? md.scrollInner : undefined}>
+            // Sempre rolável e encolhível: em tela baixa (celular deitado) o corpo
+            // encolhe e rola, e as ações nunca saem da tela.
+            <ScrollView
+              style={scroll ? md.scroll : md.body}
+              contentContainerStyle={scroll ? md.scrollInner : undefined}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={!!scroll}
+            >
               {children}
-            </Body>
+            </ScrollView>
           )}
           {actions && <View style={md.actions}>{actions}</View>}
         </Animated.View>
@@ -330,7 +336,7 @@ export function SkModal({
 }
 
 const md = StyleSheet.create({
-  root: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+  root: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: IS_TV ? spacing.xl : spacing.md },
   rootSheet: { justifyContent: 'flex-end', padding: 0 },
   backdrop: { backgroundColor: 'rgba(5,4,9,0.78)' },
   card: {
@@ -354,6 +360,7 @@ const md = StyleSheet.create({
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.bg3, marginBottom: spacing.sm },
   title: { fontSize: IS_TV ? 24 : 20, fontFamily: fontFamily.bold, color: colors.text1, letterSpacing: -0.4 },
   subtitle: { fontSize: fontSize.md, fontFamily: fontFamily.regular, color: colors.text2, lineHeight: 22, marginTop: -4 },
+  body: { flexGrow: 0, flexShrink: 1 },
   scroll: { flexGrow: 0, flexShrink: 1, marginHorizontal: -8 },
   scrollInner: { paddingHorizontal: 8, paddingVertical: 4, gap: 4 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },

@@ -100,4 +100,6 @@ export const fontFamily = {
   medium:   'Geist-Medium',
   semiBold: 'Geist-SemiBold',
   bold:     'Geist-Bold',
+  // Jost: a mesma letra geométrica do banner/logo. Só no nome "SKAPHOS·TV".
+  brand:    'Jost-SemiBold',
 } as const;

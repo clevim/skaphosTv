@@ -1487,7 +1487,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg0,
   },
   footerLogoImg: { width: 32, height: 32, marginTop: -6, marginLeft: -6 },
-  footerLogoText: { fontSize: 11, fontWeight: '600', color: colors.text3, letterSpacing: 0.4 },
+  footerLogoText: { fontSize: 12, fontFamily: fontFamily.brand, color: colors.text3, letterSpacing: 1.2, textTransform: 'uppercase' },
   footerVersion: { fontSize: 10, color: colors.text3, letterSpacing: 0.4 },
   footerBy: { fontSize: 10, color: colors.text3, letterSpacing: 0.4, marginTop: 2 },
   textInput: {

@@ -567,7 +567,7 @@ const tv = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.14)',
   },
   ghostText: { fontFamily: fontFamily.medium, fontSize: 15, color: colors.text1 },
-  resume: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14, width: 320 },
+  resume: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14, width: 320, maxWidth: '100%' },
   related: { marginTop: 28 },
   relatedTitle: {
     paddingHorizontal: TV_PAD,

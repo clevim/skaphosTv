@@ -13,7 +13,7 @@ import {
   parseJellyfinVideoUrl,
 } from '../utils/jellyfinLoader';
 import { useStore } from '../store/useStore';
-import { IS_TV } from '../utils/tvDetect';
+import { IS_TV, IS_MOBILE } from '../utils/tvDetect';
 
 const LANG_CODES: Record<string, string[]> = {
   'pt-BR': ['por', 'pt', 'pb', 'pt-br', 'pt-BR', 'portuguese'],
@@ -148,7 +148,7 @@ export default function JellyfinTrackSheet({ visible, channelUrl, onConfirm, onC
         {...({ focusable: false } as any)}
       />
 
-      <SheetPanel from="scale" style={styles.sheet}>
+      <SheetPanel from={IS_MOBILE ? undefined : "scale"} style={[styles.sheet, IS_MOBILE && styles.sheetMobile]}>
         <View style={styles.header}><Text style={styles.headerTitle}>Áudio e legendas</Text></View>
 
         {hasSubtitles && !loading && (
@@ -317,19 +317,31 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     zIndex: 1000,
     elevation: 20,
-    justifyContent: 'center',
+    // Celular: folha presa na base (largura da tela); TV/web: cartão central.
+    justifyContent: IS_MOBILE ? 'flex-end' : 'center',
     alignItems: 'center',
     backgroundColor: 'rgba(0,0,0,0.7)',
   },
   sheet: {
     ...shadow.floating,
-    width: 460,
-    maxHeight: 540,
+    // Nunca maior que a tela: largura fixa de 460 vazava dos dois lados no celular.
+    width: '92%',
+    maxWidth: 460,
+    maxHeight: '85%',
     backgroundColor: colors.bg1,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',
+  },
+  sheetMobile: {
+    width: '100%',
+    maxWidth: 560,
+    maxHeight: '80%',
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderBottomWidth: 0,
+    paddingBottom: 12,
   },
   header: {
     flexDirection: 'row',

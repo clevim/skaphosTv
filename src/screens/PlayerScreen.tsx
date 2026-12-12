@@ -849,5 +849,6 @@ const styles = StyleSheet.create({
   },
   sidebarContainer: {
     width: 300,
+    maxWidth: '85%',
   },
 });

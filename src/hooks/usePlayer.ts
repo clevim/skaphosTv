@@ -270,16 +270,28 @@ export function usePlayer(
   // Pausado → OSD fica fixo (feedback de estado); espelha `paused` p/ o timer ler.
   const pausedRef = useRef(false);
 
+  // Alvo VISUAL da OSD (1 = aparecendo/visível, 0 = sumindo/escondida). O toque
+  // decide por ele, não por showOSD: durante o fade de saída showOSD ainda é true
+  // e o toque escondia de novo em vez de mostrar ("tocar e a OSD não volta").
+  const osdTargetRef = useRef(1);
+  const hideOSD = useCallback((duration: number) => {
+    osdTargetRef.current = 0;
+    Animated.timing(osdAnim, { toValue: 0, duration, useNativeDriver: true })
+      // Só marca escondida se o fade TERMINOU: um show no meio interrompe
+      // (finished=false) e não pode deixar showOSD=false com a OSD na tela.
+      .start(({ finished }) => { if (finished && osdTargetRef.current === 0) setShowOSD(false); });
+  }, [osdAnim]);
+
   const showOSDTemporarily = useCallback(() => {
+    osdTargetRef.current = 1;
     setShowOSD(true);
     Animated.timing(osdAnim, { toValue: 1, duration: 200, useNativeDriver: true }).start();
     if (osdTimer.current) clearTimeout(osdTimer.current);
     osdTimer.current = setTimeout(() => {
       if (osdHoverRef.current || pausedRef.current) return; // ponteiro em cima dos controles — setOsdHover(false) re-arma
-      Animated.timing(osdAnim, { toValue: 0, duration: 400, useNativeDriver: true })
-        .start(() => setShowOSD(false));
+      hideOSD(400);
     }, OSD_TIMEOUT);
-  }, [osdAnim]);
+  }, [osdAnim, hideOSD]);
 
   // Chamado pelos containers de controle do PlayerOSD no web (mouse enter/leave)
   const setOsdHover = useCallback((hovering: boolean) => {
@@ -306,14 +318,13 @@ export function usePlayer(
     // Web: clicar em qualquer lugar da tela dá play/pause (como nos players do navegador).
     // togglePlay já reexibe o OSD, então os controles continuam acessíveis.
     if (IS_WEB) { togglePlay(); return; }
-    if (showOSD) {
+    if (osdTargetRef.current === 1) {
       if (osdTimer.current) clearTimeout(osdTimer.current);
-      Animated.timing(osdAnim, { toValue: 0, duration: 200, useNativeDriver: true })
-        .start(() => setShowOSD(false));
+      hideOSD(200);
     } else {
       showOSDTemporarily();
     }
-  }, [showOSD, osdAnim, showOSDTemporarily, togglePlay]);
+  }, [hideOSD, showOSDTemporarily, togglePlay]);
 
   const scheduleRetry = useCallback((attempt: number) => {
     if (attempt >= MAX_RETRIES) {

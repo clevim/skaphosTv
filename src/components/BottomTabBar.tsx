@@ -7,14 +7,15 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import TVFocusable from './TVFocusable';
 import { colors } from '../utils/theme';
+import { LAUNCH_YEAR } from '../utils/channelUtils';
 
-// 5 abas fixas, mesmos ícones do trilho da TV. Busca e Guia ficam no TopHeader;
-// Lançamentos do ano tem "Ver tudo" na Home e chips na busca.
+// Abas fixas = trilho da TV (inclusive o ano corrente). Busca e Guia ficam no TopHeader.
 const STATIC_TABS_BEFORE = [
   { id: 'home',      label: 'Início',      icon: 'home-outline',   activeIcon: 'home'   },
   { id: 'live',      label: 'Ao vivo',     icon: 'tv-outline',     activeIcon: 'tv'     },
   { id: 'movies',    label: 'Filmes',      icon: 'film-outline',   activeIcon: 'film'   },
   { id: 'series',    label: 'Séries',      icon: 'albums-outline', activeIcon: 'albums' },
+  { id: 'year',      label: LAUNCH_YEAR,   icon: 'sparkles-outline', activeIcon: 'sparkles' },
 ];
 
 const STATIC_TABS_AFTER = [
@@ -84,7 +85,7 @@ export default function BottomTabBar({ active, onPress, jellyfinSources }: Props
                     color={on ? accent : colors.text3}
                   />
                 </View>
-                <Text numberOfLines={1} style={[styles.label, on && styles.labelActive]}>
+                <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.label, on && styles.labelActive]}>
                   {t.label}
                 </Text>
               </TVFocusable>

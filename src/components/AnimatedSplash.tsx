@@ -266,7 +266,7 @@ function StaticSplash({ ready, onFinish }: { ready: boolean; onFinish: () => voi
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <RNAnimated.View style={[StyleSheet.absoluteFill, { backgroundColor: '#06030d', alignItems: 'center', justifyContent: 'center', opacity: rootOpacity }]}>
-      <Image source={require('../../assets/adaptive-icon.png')} style={{ width: vmin * 0.34, height: vmin * 0.34 }} resizeMode="contain" />
+      <Image source={require('../../assets/logo.png')} style={{ width: vmin * 0.34, height: vmin * 0.34 }} resizeMode="contain" />
     </RNAnimated.View>
   );
 }
@@ -563,7 +563,7 @@ function FullAnimatedSplash({ ready, onFinish }: { ready: boolean; onFinish: () 
               />
             </RNAnimated.View>
             <Image
-              source={require('../../assets/adaptive-icon.png')}
+              source={require('../../assets/logo.png')}
               style={{ width: logoW, height: logoW }}
               resizeMode="contain"
             />

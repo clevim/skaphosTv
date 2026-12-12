@@ -1150,6 +1150,9 @@ export default function SetupScreen() {
                     {source.type === 'xtream' ? 'Xtream API' : source.type === 'jellyfin' ? `Jellyfin · ${source.serverName ?? source.host}` : 'Lista M3U'} · {source.channelCount || 0} itens
                   </Text>
                 </View>
+                {/* Botões em grupo: em tela estreita descem juntos pra linha de baixo
+                    em vez de espremer o nome da fonte letra por letra. */}
+                <View style={styles.sourceBtns}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Recarregar fonte"
@@ -1188,6 +1191,7 @@ export default function SetupScreen() {
                 >
                   <Ionicons name="trash-outline" size={18} color={colors.red} />
                 </Pressable>
+                </View>
               </View>
             ))}
           </View>
@@ -1633,9 +1637,10 @@ const styles = StyleSheet.create({
   sourcesSection: { gap: spacing.md, marginTop: spacing.lg, paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: colors.borderSoft },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 2 },
   sectionTitle: { fontSize: 14, fontWeight: '600', color: colors.text1, letterSpacing: -0.2 },
-  sourceCard: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: colors.bg1, borderRadius: 16, padding: spacing.md },
+  sourceCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4, backgroundColor: colors.bg1, borderRadius: 16, padding: spacing.md },
+  sourceBtns: { flexDirection: 'row', marginLeft: 'auto' },
   sourceIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  sourceMeta: { flex: 1 },
+  sourceMeta: { flex: 1, minWidth: 140 },
   sourceName: { fontSize: fontSize.sm, fontWeight: '600', color: colors.text1 },
   sourceType: { fontSize: fontSize.xs, color: colors.text2, marginTop: 2 },
   deleteBtn: { padding: 10 },
