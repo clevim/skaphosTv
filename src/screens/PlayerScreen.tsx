@@ -20,6 +20,7 @@ import SleepTimerSheet from '@/components/SleepTimerSheet';
 import { fixStreamUrl, streamHeaders } from '../utils/m3uParser';
 import { resolveSubtitleUri } from '../utils/subtitleSync';
 import { IS_TV, IS_WEB, IS_NATIVE_TV } from '../utils/tvDetect';
+import TVFocusable from '../components/TVFocusable';
 import { setPipEnabled, setPipPlaying } from '../utils/pip';
 import { useMiniPlayer } from '../store/miniPlayer';
 import { useAccentColors } from '../hooks/useAccentColors';
@@ -32,6 +33,7 @@ const KEY = {
   DPAD_LEFT:        21,
   DPAD_RIGHT:       22,
   DPAD_CENTER:      23,
+  ENTER:            66,
   MEDIA_PLAY_PAUSE: 85,
   MEDIA_PLAY:       126,
   MEDIA_PAUSE:      127,
@@ -107,6 +109,7 @@ export default function PlayerScreen() {
     handleScreenTap, showOSDTemporarily, setOsdHover,
     togglePlay, playChannel, prevChannel, nextChannel, recallChannel, hasRecall,
     manualRetry, seekBy, seekTo,
+    activeSegment, skipSegment, trickplay,
     onLoad, onProgress, onBuffer, onError, onEnd,
   } = player;
 
@@ -380,6 +383,8 @@ export default function PlayerScreen() {
   // mesmo com o OSD visível (segurar/spam = avanço acelerado).
   const lastSeekKeyRef   = useRef({ ts: 0, dir: 0 });
   useEffect(() => { showOSDRef.current     = showOSD;     }, [showOSD]);
+  const activeSegmentRef = useRef(activeSegment);
+  useEffect(() => { activeSegmentRef.current = activeSegment; }, [activeSegment]);
   useEffect(() => { showSidebarRef.current = showSidebar; }, [showSidebar]);
   useEffect(() => { isLiveRef.current      = isLive;      }, [isLive]);
   useEffect(() => { showSheetRef.current   = showSubtitleSheet || showAudioSheet || showSleepSheet; }, [showSubtitleSheet, showAudioSheet, showSleepSheet]);
@@ -440,6 +445,14 @@ export default function PlayerScreen() {
       return;
     }
 
+    // OK com a OSD fechada durante abertura/créditos = "Pular" (o botão na tela
+    // não é focável nesse estado, então nada mais reage ao OK). Com a OSD aberta
+    // o botão vira focável e o OK vai pra quem estiver com foco.
+    if ((code === KEY.DPAD_CENTER || code === KEY.ENTER) && !showOSDRef.current && activeSegmentRef.current) {
+      skipSegment();
+      return;
+    }
+
     showOSDTemporarily();
 
     // OK (DPAD_CENTER) é tratado pelo botão focado (Pressable.onPress) — inclusive no
@@ -458,7 +471,7 @@ export default function PlayerScreen() {
         else navigation.goBack();
         break;
     }
-  }, [seekBy, togglePlay, setVolume, setShowSidebar, showOSDTemporarily, navigation, zap, zapDigit]);
+  }, [seekBy, togglePlay, setVolume, setShowSidebar, showOSDTemporarily, navigation, zap, zapDigit, skipSegment]);
 
   // Android (TV): a prop onKeyDown da <View> NÃO é suportada em RN puro. As teclas do
   // controle chegam via evento nativo 'SkaphosKeyDown' (MainActivity.dispatchKeyEvent →
@@ -730,8 +743,36 @@ export default function PlayerScreen() {
             onCycleRate={cycleRate}
             hasRecall={isLive && hasRecall}
             onRecall={recallChannel}
+            trickplay={trickplay}
           />
         )}
+
+        {activeSegment && !inPip && !error && (() => {
+          const label = activeSegment.type === 'Outro'
+            ? (hasNextEpisode ? 'Próximo episódio' : 'Pular créditos')
+            : activeSegment.type === 'Recap' ? 'Pular recapitulação' : 'Pular abertura';
+          const content = (
+            <>
+              {IS_NATIVE_TV && !showOSD && <Text style={styles.skipKey}>OK</Text>}
+              <Text style={styles.skipText}>{label}</Text>
+              <Ionicons name="play-skip-forward" size={IS_TV ? 18 : 16} color={colors.text1} />
+            </>
+          );
+          // TV com OSD fechada: só visual — o OK chega pelo handler de teclas acima
+          if (IS_NATIVE_TV && !showOSD) {
+            return <View style={styles.skipBtn} pointerEvents="none">{content}</View>;
+          }
+          return (
+            <TVFocusable
+              onPress={skipSegment}
+              style={[styles.skipBtn, showOSD && styles.skipBtnRaised]}
+              focusStyle={{ borderColor: acc.accent2 }}
+              accessibilityLabel={label}
+            >
+              {content}
+            </TVFocusable>
+          );
+        })()}
 
 
         <SubtitleSheet
@@ -789,6 +830,22 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0, bottom: 0, right: 0,
     width: '40%',
+  },
+  // Botão "Pular abertura/créditos" — canto inferior direito; sobe com a OSD
+  // aberta pra não cobrir a barra de progresso.
+  skipBtn: {
+    position: 'absolute', right: IS_TV ? 48 : 24, bottom: IS_TV ? 64 : 32,
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingHorizontal: IS_TV ? 22 : 16, paddingVertical: IS_TV ? 12 : 10, borderRadius: 999,
+    backgroundColor: 'rgba(10,8,16,0.82)',
+    borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.35)',
+  },
+  skipBtnRaised: { bottom: IS_TV ? 190 : 150 },
+  skipText: { color: colors.text1, fontSize: IS_TV ? fontSize.lg : fontSize.md, fontFamily: fontFamily.semiBold },
+  skipKey: {
+    color: colors.textInverse, backgroundColor: colors.text1, overflow: 'hidden',
+    fontSize: fontSize.xs, fontFamily: fontFamily.bold,
+    paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
   },
   zapHud: {
     position: 'absolute', top: 40, left: 48, maxWidth: '60%',

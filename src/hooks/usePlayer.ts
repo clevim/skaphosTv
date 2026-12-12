@@ -8,6 +8,8 @@ import {
   parseJellyfinVideoUrl, markJellyfinWatched, reportJellyfinProgress,
   getJellyfinSubtitleTracks, JellyfinSubtitleTrack,
   getJellyfinAudioTracks, JellyfinAudioTrack,
+  getJellyfinSegments, JellyfinSegment,
+  getJellyfinTrickplay, JellyfinTrickplay,
 } from '../utils/jellyfinLoader';
 import { SubtitleTrack, AudioTrack } from '../types';
 import { useWatchProgress, resumePositionFor } from '../store/watchProgress';
@@ -176,6 +178,20 @@ export function usePlayer(
   // faixa antes de existir faixa não tem sentido, e é o que evita o flicker de
   // áudio no primeiro segundo.
   const [audioReady, setAudioReady] = useState(false);
+
+  // Jellyfin: trechos de abertura/créditos/recap (botão "Pular") e miniaturas da barra.
+  // Buscados uma vez por item (reload por troca de legenda não refaz).
+  const [segments, setSegments] = useState<JellyfinSegment[]>([]);
+  const segmentsRef = useRef<JellyfinSegment[]>([]);
+  const [trickplay, setTrickplay] = useState<JellyfinTrickplay | null>(null);
+  const jfExtrasItemRef = useRef<string | null>(null);
+  // Trecho em que a reprodução está agora (null = nenhum) — muda só ao entrar/sair
+  const [activeSegment, setActiveSegment] = useState<JellyfinSegment | null>(null);
+  const activeSegmentRef = useRef<JellyfinSegment | null>(null);
+  // Trecho recém-pulado: ignorado até a reprodução sair dele (o seek leva um
+  // instante e o tick seguinte ainda cai dentro — o botão piscaria de volta).
+  const skippedSegmentRef = useRef<JellyfinSegment | null>(null);
+  useEffect(() => { segmentsRef.current = segments; }, [segments]);
 
   const isLive = channelIsLive(playingChannel) || !duration || duration === 0;
   // Navegação prev/next: se há uma playlist explícita (episódios da série), usa ela —
@@ -424,6 +440,12 @@ export function usePlayer(
     isFirstLoadRef.current = true;
     setVideoKey(k => k + 1);
     setSeekHint(null); // clearAllTimers matou o timer que apagaria o indicador
+    setSegments([]);
+    segmentsRef.current = [];
+    setTrickplay(null);
+    jfExtrasItemRef.current = null;
+    activeSegmentRef.current = null;
+    setActiveSegment(null);
     // silent = zapping CH+/CH−: o HUD próprio mostra o canal, OSD fica fechado.
     // Mas se a OSD JÁ estava aberta, re-arma o timer — clearAllTimers acima o
     // apagou e ela ficava presa na tela até o próximo toque/tecla.
@@ -508,6 +530,17 @@ export function usePlayer(
           // Heartbeat a cada 10s
           startJellyfinHeartbeat(parsed.host, creds.apiKey, creds.userId, parsed.itemId);
 
+          if (jfExtrasItemRef.current !== parsed.itemId) {
+            jfExtrasItemRef.current = parsed.itemId;
+            const itemId = parsed.itemId;
+            getJellyfinSegments(parsed.host, creds.apiKey, itemId).then(segs => {
+              if (jfExtrasItemRef.current === itemId) { segmentsRef.current = segs; setSegments(segs); }
+            });
+            getJellyfinTrickplay(parsed.host, creds.apiKey, creds.userId, itemId).then(tp => {
+              if (jfExtrasItemRef.current === itemId) setTrickplay(tp);
+            });
+          }
+
           // Legendas: se pré-carregadas pelo JellyfinTrackSheet, apenas ativa o índice.
           // Caso contrário (troca de canal via sidebar), busca da API.
           if (firstLoad && initialSubtitleTracks.length > 0) {
@@ -546,6 +579,17 @@ export function usePlayer(
     positionRef.current = t;
     if (stallCountRef.current && t > 20) stallCountRef.current = 0; // tocou 20 s seguidos
     if (data.seekableDuration) seekDurRef.current = data.seekableDuration;
+    // Trecho ativo (abertura/créditos) — só re-renderiza ao entrar ou sair de um.
+    // Some 1 s antes do fim do trecho pra não piscar no último tick.
+    if (segmentsRef.current.length) {
+      let seg = segmentsRef.current.find(s => t >= s.start && t < s.end - 1) ?? null;
+      if (seg && seg === skippedSegmentRef.current) seg = null;
+      else if (seg !== skippedSegmentRef.current) skippedSegmentRef.current = null;
+      if (seg !== activeSegmentRef.current) {
+        activeSegmentRef.current = seg;
+        setActiveSegment(seg);
+      }
+    }
     // Salva o progresso local a cada ~30s (independente do OSD) — alimenta o
     // "continuar assistindo" e os badges. Ignorado para ao vivo (sem duração).
     //
@@ -795,6 +839,29 @@ export function usePlayer(
   }, [duration, seekableDuration, isLive, seekToSeconds, showOSDTemporarily]);
 
   /**
+   * Botão "Pular": vai pro fim do trecho. Créditos com próximo episódio na fila
+   * pulam direto pro próximo (o que sobra depois dos créditos é cena pós-crédito
+   * só às vezes — e quem quiser ver é só não apertar).
+   */
+  const skipSegment = useCallback(() => {
+    const seg = activeSegmentRef.current;
+    if (!seg) return;
+    skippedSegmentRef.current = seg;
+    activeSegmentRef.current = null;
+    setActiveSegment(null);
+    if (seg.type === 'Outro') {
+      const list = siblingsRef.current;
+      const idx = currentIndexRef.current;
+      if (hasPlaylistRef.current && idx >= 0 && idx < list.length - 1) {
+        playChannel(list[idx + 1]);
+        return;
+      }
+    }
+    const max = seekableDuration || duration;
+    seekToSeconds(max ? Math.min(seg.end, max) : seg.end);
+  }, [playChannel, seekToSeconds, seekableDuration, duration]);
+
+  /**
    * Troca a faixa de áudio Jellyfin durante a reprodução.
    * Usa a prop selectedAudioTrack do react-native-video para instruir o ExoPlayer
    * diretamente — não recarrega o player (Direct Play envia o arquivo completo).
@@ -851,6 +918,7 @@ export function usePlayer(
     showOSDTemporarily, setOsdHover, handleScreenTap,
     togglePlay, playChannel, prevChannel, nextChannel, recallChannel, hasRecall: prevChannelRef.current !== null,
     manualRetry, seekBy, seekTo,
+    activeSegment, skipSegment, trickplay,
     onLoad, onProgress, onBuffer, onError, onEnd,
   };
 }

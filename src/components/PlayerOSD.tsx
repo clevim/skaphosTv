@@ -12,6 +12,8 @@ import { Channel } from '../types';
 import TVFocusable, { TVFocusableHandle } from './TVFocusable';
 import { colors, fontSize, fontFamily, radius, spacing } from '@/utils/theme';
 import { IS_TV, IS_NATIVE_TV, IS_WEB } from '../utils/tvDetect';
+import TrickplayThumb from './TrickplayThumb';
+import { JellyfinTrickplay } from '../utils/jellyfinLoader';
 import { useStore } from '../store/useStore';
 import { useNowNext } from '../store/epgStore';
 import { SkChip, SkMeter } from './sk';
@@ -137,6 +139,8 @@ interface Props {
   /** Velocidade de reprodução (VOD). */
   rate?: number;
   onCycleRate?: () => void;
+  /** Jellyfin: miniaturas da barra (aparecem ao arrastar / no scrubbing da TV). */
+  trickplay?: JellyfinTrickplay | null;
   /** Ao vivo: voltar ao canal anterior. */
   hasRecall?: boolean;
   onRecall?: () => void;
@@ -195,6 +199,7 @@ export default function PlayerOSD({
   onControlsHover,
   resizeLabel, onCycleResize, rate = 1, onCycleRate,
   hasRecall, onRecall, sidebarLabel = 'Lista de canais',
+  trickplay,
 }: Props) {
   const acc = useAccentColors();
   const progressPct = duration > 0 ? Math.min(1, position / duration) : 0;
@@ -239,11 +244,16 @@ export default function PlayerOSD({
   const volIcon = isMuted || volume <= 0 ? 'volume-mute'
     : volume < 0.5 ? 'volume-low' : 'volume-high';
 
+  // Arrastando a barra (celular/web) — mostra a miniatura do trickplay
+  const [dragging, setDragging] = useState(false);
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => !isLive && duration > 0,
       onMoveShouldSetPanResponder: () => !isLive && duration > 0,
+      onPanResponderRelease: () => setDragging(false),
+      onPanResponderTerminate: () => setDragging(false),
       onPanResponderGrant: (e) => {
+        setDragging(true);
         const pct = Math.max(0, Math.min(1, e.nativeEvent.locationX / seekBarWidth.current));
         onSeekToRef.current(pct);
       },
@@ -435,6 +445,9 @@ export default function PlayerOSD({
                   <View style={[styles.progressTrack, scrubMode && styles.progressTrackActive]} />
                   <View style={[styles.progressFill, { width: `${progressPct * 100}%`, backgroundColor: acc.accent }, scrubMode && styles.progressFillActive]} />
                   <View style={[styles.progressThumb, { left: `${progressPct * 100}%` }, scrubMode && [styles.progressThumbActive, { borderColor: acc.accent }]]} />
+                  {trickplay && scrubMode && (
+                    <TrickplayThumb tp={trickplay} position={position} pct={progressPct} barWidth={seekBarWidth.current} />
+                  )}
                 </View>
               </View>
             ) : (
@@ -446,6 +459,9 @@ export default function PlayerOSD({
                 <View style={styles.progressTrack} />
                 <View style={[styles.progressFill, { width: `${progressPct * 100}%`, backgroundColor: acc.accent }]} />
                 <View style={[styles.progressThumb, { left: `${progressPct * 100}%` }]} />
+                {trickplay && dragging && (
+                  <TrickplayThumb tp={trickplay} position={position} pct={progressPct} barWidth={seekBarWidth.current} />
+                )}
               </View>
             )}
             <View style={styles.timeRow}>

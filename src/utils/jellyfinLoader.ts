@@ -299,3 +299,87 @@ export async function reportJellyfinProgress(
     { headers: headers(apiKey), timeout: 5_000 },
   );
 }
+
+// ─── Media segments (pular abertura/créditos) — Jellyfin 10.10+ ──────────────
+
+export interface JellyfinSegment {
+  /** Intro | Outro | Recap | Preview | Commercial */
+  type: string;
+  /** segundos */
+  start: number;
+  end: number;
+}
+
+/**
+ * Trechos marcados no servidor (precisa de um provedor de segmentos instalado,
+ * ex.: plugin Intro Skipper ou Chapter Segments Provider). Servidor antigo ou
+ * sem plugin → lista vazia, e o botão de pular simplesmente não aparece.
+ */
+export async function getJellyfinSegments(
+  host: string, apiKey: string, itemId: string,
+): Promise<JellyfinSegment[]> {
+  // Query montada à mão: o axios serializa array como "x[]=", que o Jellyfin ignora
+  const types = ['Intro', 'Outro', 'Recap'].map(t => `includeSegmentTypes=${t}`).join('&');
+  try {
+    const res = await axios.get(`${host}/MediaSegments/${itemId}?${types}`, {
+      timeout: 10_000, headers: headers(apiKey),
+    });
+    const items: any[] = res.data?.Items ?? [];
+    return items
+      .map(s => ({ type: String(s.Type), start: (s.StartTicks ?? 0) / 10_000_000, end: (s.EndTicks ?? 0) / 10_000_000 }))
+      // Trechos curtíssimos (marcação ruim) não merecem botão
+      .filter(s => s.end - s.start >= 5)
+      .sort((a, b) => a.start - b.start);
+  } catch (_) {
+    return [];
+  }
+}
+
+// ─── Trickplay (miniaturas da barra de progresso) — Jellyfin 10.9+ ───────────
+
+export interface JellyfinTrickplay {
+  /** tamanho de cada miniatura, px */
+  width: number;
+  height: number;
+  /** miniaturas por linha/coluna em cada imagem-grade */
+  tileWidth: number;
+  tileHeight: number;
+  count: number;
+  /** ms entre miniaturas */
+  intervalMs: number;
+  /** URL da imagem-grade de índice `i` */
+  tileUrl: (i: number) => string;
+}
+
+/** Info de trickplay do item; null se o servidor não gerou miniaturas para ele. */
+export async function getJellyfinTrickplay(
+  host: string, apiKey: string, userId: string, itemId: string,
+): Promise<JellyfinTrickplay | null> {
+  try {
+    const res = await axios.get(`${host}/Items/${itemId}`, {
+      timeout: 10_000, headers: headers(apiKey), params: { userId, Fields: 'Trickplay' },
+    });
+    // { [mediaSourceId]: { [largura]: { Width, Height, TileWidth, TileHeight, ThumbnailCount, Interval } } }
+    const bySource = res.data?.Trickplay;
+    if (!bySource || typeof bySource !== 'object') return null;
+    const mediaSourceId = Object.keys(bySource)[0];
+    const byWidth = mediaSourceId ? bySource[mediaSourceId] : null;
+    if (!byWidth) return null;
+    // A menor resolução ≥ 240 px basta pra prévia e baixa rápido; senão a maior que houver
+    const infos: any[] = Object.values(byWidth).sort((a: any, b: any) => a.Width - b.Width);
+    const info = infos.find(i => i.Width >= 240) ?? infos[infos.length - 1];
+    if (!info?.ThumbnailCount || !info?.Interval) return null;
+    return {
+      width: info.Width,
+      height: info.Height,
+      tileWidth: info.TileWidth,
+      tileHeight: info.TileHeight,
+      count: info.ThumbnailCount,
+      intervalMs: info.Interval,
+      tileUrl: (i: number) =>
+        `${host}/Videos/${itemId}/Trickplay/${info.Width}/${i}.jpg?MediaSourceId=${mediaSourceId}&api_key=${apiKey}`,
+    };
+  } catch (_) {
+    return null;
+  }
+}

@@ -9,13 +9,13 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as KeepAwake from 'expo-keep-awake';
 import * as Updates from 'expo-updates';
 import { Linking, AppState } from 'react-native';
-import { useStore } from './src/store/useStore';
+import { useStore, resolveChannelType } from './src/store/useStore';
 import { useWatchProgress, computeContinueWatching, flushWatchProgress } from './src/store/watchProgress';
 import { useUsageStats } from './src/store/usageStats';
 import { initNotifications } from './src/utils/notifications';
 import { afterInteractions } from './src/utils/afterInteractions';
 import { promptApkUpdateOnLaunch } from './src/utils/appUpdate';
-import { syncContinueWatchingWidget } from './src/utils/widgetSync';
+import { syncContinueWatchingWidget, syncWatchNext } from './src/utils/widgetSync';
 import { useRecentSearches } from './src/store/recentSearches';
 import { useGeistFonts } from './src/hooks/useGeistFonts';
 import HomeScreen from './src/screens/HomeScreen';
@@ -91,7 +91,7 @@ function handleDeepLink(url: string | null) {
     const { channels } = useStore.getState();
 
     if (type === 'series') {
-      const channel = channels.find(c => c.tvgId === id && c.streamType === 'series');
+      const channel = channels.find(c => (c.tvgId === id || c.id === id) && resolveChannelType(c) === 'series');
       if (channel) {
         navigationRef.navigate('Series', {
           seriesName: name || channel.name,
@@ -269,7 +269,9 @@ export default function App() {
       timer = setTimeout(() => {
         const { recentChannels } = useStore.getState();
         const { entries } = useWatchProgress.getState();
-        syncContinueWatchingWidget(computeContinueWatching(recentChannels, entries, 3));
+        const items = computeContinueWatching(recentChannels, entries, 10);
+        syncContinueWatchingWidget(items);
+        syncWatchNext(items);
       }, 1500);
     };
     sync();

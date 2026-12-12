@@ -26,6 +26,7 @@ import { getSeriesBaseName, cleanGroupName, cleanDisplayName } from '../utils/ch
 import { IS_TV, IS_WEB } from '../utils/tvDetect';
 import { fetchVodInfo, parseMovieCredentials, XtreamVodDetails } from '../utils/xtreamApi';
 import { parseJellyfinVideoUrl } from '../utils/jellyfinLoader';
+import { openTrailer, youtubeIdFrom } from '../utils/trailer';
 import { useTVFocusMemory } from '../utils/tvFocusMemory';
 
 type DetailRoute = RouteProp<RootStackParamList, 'Detail'>;
@@ -66,7 +67,8 @@ export default function DetailScreen() {
   // por título traz quase sempre.
   const [vod, setVod] = useState<XtreamVodDetails | null>(null);
   useEffect(() => {
-    if (type !== 'movies' || (channel.plot && channel.backdrop)) return;
+    // Busca mesmo com sinopse/backdrop na lista: o trailer só vem daqui.
+    if (type !== 'movies') return;
     const creds = parseMovieCredentials(channel.url);
     if (!creds) return;
     let alive = true;
@@ -90,6 +92,7 @@ export default function DetailScreen() {
   const displayDir    = channel.director || vod?.director;
 
   const isJellyfin = !!parseJellyfinVideoUrl(channel.url);
+  const trailerId = youtubeIdFrom(vod?.trailerYoutubeId);
 
   // "Assistido" manual (só VOD — ao vivo não tem noção de assistido).
   const watchEntry = useWatchEntries()[channel.id];
@@ -345,6 +348,12 @@ export default function DetailScreen() {
                 <Ionicons name={isFav ? 'checkmark' : 'add'} size={18} color={colors.text1} />
                 <Text style={tv.ghostText}>Minha lista</Text>
               </TVFocusable>
+              {trailerId && (
+                <TVFocusable onPress={() => openTrailer(trailerId)} onFocus={toTop} style={tv.ghostBtn} accessibilityLabel="Ver trailer">
+                  <Ionicons name="film-outline" size={17} color={colors.text1} />
+                  <Text style={tv.ghostText}>Trailer</Text>
+                </TVFocusable>
+              )}
               {type !== 'live' && (
                 <TVFocusable onPress={toggleWatched} onFocus={toTop} style={tv.ghostBtn}>
                   <Ionicons name={isWatched ? 'eye' : 'eye-outline'} size={17} color={colors.text1} />
@@ -494,6 +503,9 @@ export default function DetailScreen() {
               label="Minha lista"
               onPress={() => toggleFavorite(channel.id)}
             />
+            {trailerId && (
+              <GlassButton icon="film-outline" label="Trailer" onPress={() => openTrailer(trailerId)} />
+            )}
             {type !== 'live' && (
               <GlassButton
                 icon={isWatched ? 'checkmark-circle' : 'checkmark-circle-outline'}

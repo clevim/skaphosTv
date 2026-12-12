@@ -7,7 +7,7 @@ import com.facebook.react.uimanager.ViewManager
 
 class WidgetPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-    listOf(WidgetBridgeModule(reactContext))
+    listOf(WidgetBridgeModule(reactContext), WatchNextModule(reactContext))
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
     emptyList()
